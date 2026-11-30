@@ -3,7 +3,8 @@
 package params
 
 // EntityMetadataTarget identifies a model or an application within a model.
-// ModelTag is required for application targets.
+// ModelTag is required for application targets. For model targets, it is
+// optional and must match EntityTag if supplied.
 type EntityMetadataTarget struct {
 	EntityTag string `json:"entity-tag"`
 	ModelTag  string `json:"model-tag,omitempty"`

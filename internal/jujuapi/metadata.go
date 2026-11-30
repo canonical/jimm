@@ -91,6 +91,7 @@ func parseMetadataTarget(target params.EntityMetadataTarget) (dbmodel.EntityMeta
 	}
 	switch tag := tag.(type) {
 	case names.ModelTag:
+		// EntityTag identifies the model on its own; an optional ModelTag must agree.
 		if target.ModelTag != "" && target.ModelTag != tag.String() {
 			return dbmodel.EntityMetadataTarget{}, errors.Codef(errors.CodeBadRequest, "model tag must match the entity tag")
 		}
