@@ -218,9 +218,7 @@ All communication between JIMM and Juju controllers happens over TLS-encrypted w
 
 JIMM stores sensitive information, such as controller and cloud credentials, in Vault, while it stores the rest of its state in PostgreSQL.
 
-For Vault please follow the security best practices described for the relevant charm:
-- [Vault](https://charmhub.io/vault/docs/h-security-in-charmed-vault)
-- [Vault-k8s](https://charmhub.io/vault-k8s/docs/h-security-in-charmed-vault)
+For Vault please follow the [security best practices for Vault Charms](https://canonical.com/juju/docs/vault-charms/en/latest/explanation/security/), which cover both the machine and Kubernetes charms.
 
 For PostgreSQL please follow the security best practices described for the relevant charm:
 - [PostgreSQL](https://canonical.com/data/postgresql/docs/14/explanation/security/)
