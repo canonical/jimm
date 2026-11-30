@@ -1,5 +1,6 @@
 // Copyright 2026 Canonical.
 
+// Package metadata manages user-defined metadata and enforces model permissions.
 package metadata
 
 import (
@@ -32,25 +33,13 @@ func (m *Manager) GetMetadata(ctx context.Context, user *openfga.User, target db
 	return m.store.GetEntityMetadata(ctx, target)
 }
 
-// SetMetadata updates only the supplied keys and returns all metadata for the
-// target. The user must have writer access to its model.
-func (m *Manager) SetMetadata(ctx context.Context, user *openfga.User, target dbmodel.EntityMetadataTarget, values map[string]string) (map[string]string, error) {
+// SetMetadata adds or updates the supplied keys without changing other metadata.
+// The user must have writer access to its model.
+func (m *Manager) SetMetadata(ctx context.Context, user *openfga.User, target dbmodel.EntityMetadataTarget, values map[string]string) error {
 	if err := requireModelAccess(ctx, user, target.ModelUUID, ofganames.WriterRelation); err != nil {
-		return nil, err
-	}
-	var result map[string]string
-	err := m.store.Transaction(func(tx *db.Database) error {
-		if err := tx.UpsertEntityMetadata(ctx, target, values); err != nil {
-			return err
-		}
-		var err error
-		result, err = tx.GetEntityMetadata(ctx, target)
 		return err
-	})
-	if err != nil {
-		return nil, err
 	}
-	return result, nil
+	return m.store.UpsertEntityMetadata(ctx, target, values)
 }
 
 // RemoveMetadata deletes the specified keys, or every key if all is true.

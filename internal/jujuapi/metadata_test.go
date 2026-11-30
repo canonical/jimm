@@ -27,7 +27,7 @@ func TestMetadataRequiresLogin(t *testing.T) {
 	c := qt.New(t)
 	root := jujuapi.NewControllerRoot(&jimmtest.JIMM{}, jujuapi.Params{})
 	for _, method := range []string{"GetMetadata", "SetMetadata", "RemoveMetadata", "QueryMetadata"} {
-		_, err := root.FindMethod("JIMM_Metadata", 1, method)
+		_, err := root.FindMethod("Metadata", 1, method)
 		c.Check(err, qt.IsNotNil, qt.Commentf("%s must not be registered before login", method))
 	}
 }
@@ -53,6 +53,47 @@ func TestMetadataQueryRequiresFilter(t *testing.T) {
 
 	_, err := root.QueryMetadata(t.Context(), params.QueryMetadataRequest{})
 	c.Check(errors.ErrorCode(err), qt.Equals, errors.CodeBadRequest)
+}
+
+func TestMetadataSetReturnsManagerError(t *testing.T) {
+	c := qt.New(t)
+	ctx := t.Context()
+	manager := NewMockMetadataManager(gomock.NewController(t))
+	root := newTestControllerRoot(&jimmtest.JIMM{MetadataManager_: func() jujuapi.MetadataManager { return manager }}, metadataUser, false)
+	values := map[string]string{"contact": "ops@example.com"}
+	target := dbmodel.EntityMetadataTarget{EntityType: "model", Entity: metadataModelUUID, ModelUUID: metadataModelUUID}
+	managerErr := errors.New("metadata write failed")
+	manager.EXPECT().SetMetadata(ctx, gomock.Any(), target, values).Return(managerErr)
+
+	err := root.SetMetadata(ctx, params.SetMetadataRequest{
+		Entity:   params.EntityMetadataTarget{EntityTag: metadataModelTag},
+		Metadata: values,
+	})
+	c.Check(err, qt.Equals, managerErr)
+}
+
+func TestMetadataRemoveRequiresExactlyOneSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		all  bool
+		keys []string
+	}{
+		{name: "both all and keys", all: true, keys: []string{"contact"}},
+		{name: "neither all nor keys"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := qt.New(t)
+			manager := NewMockMetadataManager(gomock.NewController(t))
+			root := newTestControllerRoot(&jimmtest.JIMM{MetadataManager_: func() jujuapi.MetadataManager { return manager }}, metadataUser, false)
+
+			err := root.RemoveMetadata(t.Context(), params.RemoveMetadataRequest{
+				Entity: params.EntityMetadataTarget{EntityTag: metadataModelTag},
+				All:    tc.all,
+				Keys:   tc.keys,
+			})
+			c.Check(errors.ErrorCode(err), qt.Equals, errors.CodeBadRequest)
+		})
+	}
 }
 
 func TestMetadataGetModelTarget(t *testing.T) {
@@ -86,21 +127,21 @@ func TestMetadataGetModelTarget(t *testing.T) {
 func TestMetadataQueryConvertsResults(t *testing.T) {
 	c := qt.New(t)
 	manager := NewMockMetadataManager(gomock.NewController(t))
+	matcher := params.MetadataMatcher{Key: "deletable", Value: "true"}
+	response := params.QueryMetadataResponse{Results: []params.MetadataMatch{
+		{Entity: params.EntityMetadataTarget{EntityTag: "application-test-app", ModelTag: metadataModelTag}, Key: "deletable", Value: "true"},
+		{Entity: params.EntityMetadataTarget{EntityTag: metadataModelTag}, Key: "deletable", Value: "true"},
+	}}
 	manager.EXPECT().QueryMetadata(
 		t.Context(),
 		gomock.Cond(func(user *openfga.User) bool { return user != nil && user.Name == metadataUser }),
-		&db.EntityMetadataMatcher{Key: "deletable", Value: "true"},
+		&db.EntityMetadataMatcher{Key: matcher.Key, Value: matcher.Value},
 	).Return([]dbmodel.EntityMetadata{
-		{EntityMetadataTarget: dbmodel.EntityMetadataTarget{EntityType: "application", Entity: "test-app", ModelUUID: metadataModelUUID}, Key: "deletable", Value: "true"},
-		{EntityMetadataTarget: dbmodel.EntityMetadataTarget{EntityType: "model", Entity: metadataModelUUID, ModelUUID: metadataModelUUID}, Key: "deletable", Value: "true"},
+		{EntityMetadataTarget: dbmodel.EntityMetadataTarget{EntityType: "application", Entity: "test-app", ModelUUID: metadataModelUUID}, Key: matcher.Key, Value: matcher.Value},
+		{EntityMetadataTarget: dbmodel.EntityMetadataTarget{EntityType: "model", Entity: metadataModelUUID, ModelUUID: metadataModelUUID}, Key: matcher.Key, Value: matcher.Value},
 	}, nil)
 	root := newTestControllerRoot(&jimmtest.JIMM{MetadataManager_: func() jujuapi.MetadataManager { return manager }}, metadataUser, false)
-	result, err := root.QueryMetadata(t.Context(), params.QueryMetadataRequest{
-		Matcher: &params.MetadataMatcher{Key: "deletable", Value: "true"},
-	})
+	result, err := root.QueryMetadata(t.Context(), params.QueryMetadataRequest{Matcher: &matcher})
 	c.Assert(err, qt.IsNil)
-	c.Check(result.Results, qt.DeepEquals, []params.MetadataMatch{
-		{Entity: params.EntityMetadataTarget{EntityTag: "application-test-app", ModelTag: metadataModelTag}, Key: "deletable", Value: "true"},
-		{Entity: params.EntityMetadataTarget{EntityTag: metadataModelTag}, Key: "deletable", Value: "true"},
-	})
+	c.Check(result, qt.DeepEquals, response)
 }

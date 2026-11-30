@@ -18,16 +18,14 @@ func TestMetadataFacade(t *testing.T) {
 	conn := s.Open(c, nil, "bob@canonical.com", nil)
 	defer conn.Close()
 
-	const facade = "JIMM_Metadata"
+	const facade = "Metadata"
 	const version = 1
 	entity := params.EntityMetadataTarget{EntityTag: model.ResourceTag().String()}
 	values := map[string]string{"contact": "ops@example.com"}
 
-	var setResult params.MetadataResults
 	c.Assert(conn.APICall(facade, version, "", "SetMetadata", params.SetMetadataRequest{
 		Entity: entity, Metadata: values,
-	}, &setResult), qt.IsNil)
-	c.Check(setResult.Metadata, qt.DeepEquals, values)
+	}, nil), qt.IsNil)
 
 	get := params.GetMetadataRequest{Entity: entity}
 	var getResult params.MetadataResults

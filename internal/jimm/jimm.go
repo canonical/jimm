@@ -326,6 +326,7 @@ type JIMM struct {
 	// ControllerProfileManager provides a means to manage saved controller profiles.
 	ControllerProfileManager *controllerprofile.ControllerProfileManager
 
+	// MetadataManager manages user-defined model and application metadata.
 	MetadataManager *metadata.Manager
 
 	// UpgradeManager provides a means to manage controller cloning and model automated upgrades.

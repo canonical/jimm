@@ -160,12 +160,11 @@ func (c *MockMetadataManagerRemoveMetadataCall) DoAndReturn(f func(context.Conte
 }
 
 // SetMetadata mocks base method.
-func (m *MockMetadataManager) SetMetadata(arg0 context.Context, arg1 *openfga.User, arg2 dbmodel.EntityMetadataTarget, arg3 map[string]string) (map[string]string, error) {
+func (m *MockMetadataManager) SetMetadata(arg0 context.Context, arg1 *openfga.User, arg2 dbmodel.EntityMetadataTarget, arg3 map[string]string) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "SetMetadata", arg0, arg1, arg2, arg3)
-	ret0, _ := ret[0].(map[string]string)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
+	ret0, _ := ret[0].(error)
+	return ret0
 }
 
 // SetMetadata indicates an expected call of SetMetadata.
@@ -181,19 +180,19 @@ type MockMetadataManagerSetMetadataCall struct {
 }
 
 // Return rewrite *gomock.Call.Return
-func (c *MockMetadataManagerSetMetadataCall) Return(arg0 map[string]string, arg1 error) *MockMetadataManagerSetMetadataCall {
-	c.Call = c.Call.Return(arg0, arg1)
+func (c *MockMetadataManagerSetMetadataCall) Return(arg0 error) *MockMetadataManagerSetMetadataCall {
+	c.Call = c.Call.Return(arg0)
 	return c
 }
 
 // Do rewrite *gomock.Call.Do
-func (c *MockMetadataManagerSetMetadataCall) Do(f func(context.Context, *openfga.User, dbmodel.EntityMetadataTarget, map[string]string) (map[string]string, error)) *MockMetadataManagerSetMetadataCall {
+func (c *MockMetadataManagerSetMetadataCall) Do(f func(context.Context, *openfga.User, dbmodel.EntityMetadataTarget, map[string]string) error) *MockMetadataManagerSetMetadataCall {
 	c.Call = c.Call.Do(f)
 	return c
 }
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockMetadataManagerSetMetadataCall) DoAndReturn(f func(context.Context, *openfga.User, dbmodel.EntityMetadataTarget, map[string]string) (map[string]string, error)) *MockMetadataManagerSetMetadataCall {
+func (c *MockMetadataManagerSetMetadataCall) DoAndReturn(f func(context.Context, *openfga.User, dbmodel.EntityMetadataTarget, map[string]string) error) *MockMetadataManagerSetMetadataCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }

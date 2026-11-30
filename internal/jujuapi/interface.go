@@ -329,7 +329,7 @@ type ControllerProfileManager interface {
 // MetadataManager reads, updates, removes, and queries model and application metadata.
 type MetadataManager interface {
 	GetMetadata(context.Context, *openfga.User, dbmodel.EntityMetadataTarget) (map[string]string, error)
-	SetMetadata(context.Context, *openfga.User, dbmodel.EntityMetadataTarget, map[string]string) (map[string]string, error)
+	SetMetadata(context.Context, *openfga.User, dbmodel.EntityMetadataTarget, map[string]string) error
 	RemoveMetadata(context.Context, *openfga.User, dbmodel.EntityMetadataTarget, bool, []string) error
 	QueryMetadata(context.Context, *openfga.User, *db.EntityMetadataMatcher) ([]dbmodel.EntityMetadata, error)
 }

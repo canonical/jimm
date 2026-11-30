@@ -18,6 +18,45 @@ import (
 	"github.com/canonical/jimm/v3/internal/testutils/testdb"
 )
 
+type metadataFixture struct {
+	db                   *db.Database
+	manager              *metadata.Manager
+	reader, writer       *openfga.User
+	model, app, otherApp dbmodel.EntityMetadataTarget
+}
+
+// setupMetadataTest creates a manager with two models and two users.
+// The reader can read only the first model; the writer can modify both.
+func setupMetadataTest(c *qt.C) metadataFixture {
+	c.Helper()
+	ctx := c.Context()
+	database := &db.Database{DB: testdb.PostgresDB(c, time.Now)}
+	c.Assert(database.Migrate(ctx), qt.IsNil)
+	client, _, _, err := jimmtest.SetupTestOFGAClient(c.Name())
+	c.Assert(err, qt.IsNil)
+	env := jimmtest.ParseEnvironment(c, metadataTestEnv)
+	jimmTag := names.NewControllerTag("00000000-0000-0000-0000-000000000001")
+	env.PopulateDBAndPermissions(c, jimmTag, database, client)
+
+	model := env.Models[0].UUID
+	otherModel := env.Models[1].UUID
+	newUser := func(email string) *openfga.User {
+		identity := env.User(email).DBObject(c, database)
+		return openfga.NewUser(&identity, client)
+	}
+
+	const app = "test-app"
+	return metadataFixture{
+		db:       database,
+		manager:  metadata.NewManager(database),
+		reader:   newUser("reader@example.com"),
+		writer:   newUser("writer@example.com"),
+		model:    dbmodel.EntityMetadataTarget{EntityType: names.ModelTagKind, Entity: model, ModelUUID: model},
+		app:      dbmodel.EntityMetadataTarget{EntityType: names.ApplicationTagKind, Entity: app, ModelUUID: model},
+		otherApp: dbmodel.EntityMetadataTarget{EntityType: names.ApplicationTagKind, Entity: app, ModelUUID: otherModel},
+	}
+}
+
 func TestMetadataGetPermissions(t *testing.T) {
 	c := qt.New(t)
 	ctx := t.Context()
@@ -41,11 +80,12 @@ func TestMetadataSetPermissions(t *testing.T) {
 	f := setupMetadataTest(c)
 
 	values := map[string]string{"deletable": "true"}
-	_, err := f.manager.SetMetadata(ctx, f.reader, f.app, values)
+	err := f.manager.SetMetadata(ctx, f.reader, f.app, values)
 	c.Check(errors.ErrorCode(err), qt.Equals, errors.CodeUnauthorized)
 
 	for _, target := range []dbmodel.EntityMetadataTarget{f.app, f.otherApp} {
-		result, err := f.manager.SetMetadata(ctx, f.writer, target, values)
+		c.Assert(f.manager.SetMetadata(ctx, f.writer, target, values), qt.IsNil)
+		result, err := f.db.GetEntityMetadata(ctx, target)
 		c.Assert(err, qt.IsNil)
 		c.Check(result, qt.DeepEquals, values)
 	}
@@ -85,43 +125,6 @@ func TestMetadataQueryScope(t *testing.T) {
 	matches, err = f.manager.QueryMetadata(ctx, f.writer, query)
 	c.Assert(err, qt.IsNil)
 	c.Check(matches, qt.HasLen, 3)
-}
-
-type metadataFixture struct {
-	db                   *db.Database
-	manager              *metadata.Manager
-	reader, writer       *openfga.User
-	model, app, otherApp dbmodel.EntityMetadataTarget
-}
-
-func setupMetadataTest(c *qt.C) metadataFixture {
-	c.Helper()
-	ctx := c.Context()
-	database := &db.Database{DB: testdb.PostgresDB(c, time.Now)}
-	c.Assert(database.Migrate(ctx), qt.IsNil)
-	client, _, _, err := jimmtest.SetupTestOFGAClient(c.Name())
-	c.Assert(err, qt.IsNil)
-	env := jimmtest.ParseEnvironment(c, metadataTestEnv)
-	jimmTag := names.NewControllerTag("00000000-0000-0000-0000-000000000001")
-	env.PopulateDBAndPermissions(c, jimmTag, database, client)
-
-	model := env.Models[0].UUID
-	otherModel := env.Models[1].UUID
-	newUser := func(email string) *openfga.User {
-		identity := env.User(email).DBObject(c, database)
-		return openfga.NewUser(&identity, client)
-	}
-
-	const app = "test-app"
-	return metadataFixture{
-		db:       database,
-		manager:  metadata.NewManager(database),
-		reader:   newUser("reader@example.com"),
-		writer:   newUser("writer@example.com"),
-		model:    dbmodel.EntityMetadataTarget{EntityType: names.ModelTagKind, Entity: model, ModelUUID: model},
-		app:      dbmodel.EntityMetadataTarget{EntityType: names.ApplicationTagKind, Entity: app, ModelUUID: model},
-		otherApp: dbmodel.EntityMetadataTarget{EntityType: names.ApplicationTagKind, Entity: app, ModelUUID: otherModel},
-	}
 }
 
 const metadataTestEnv = `

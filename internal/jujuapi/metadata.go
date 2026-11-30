@@ -15,7 +15,7 @@ import (
 )
 
 func init() {
-	const facade = "JIMM_Metadata"
+	const facade = "Metadata"
 	facadeInit[facade] = func(r *controllerRoot) []int {
 		r.AddMethod(facade, 1, "GetMetadata", rpc.Method(r.GetMetadata))
 		r.AddMethod(facade, 1, "SetMetadata", rpc.Method(r.SetMetadata))
@@ -39,23 +39,22 @@ func (r *controllerRoot) GetMetadata(ctx context.Context, req params.GetMetadata
 	return params.MetadataResults{Metadata: values}, nil
 }
 
-// SetMetadata adds or updates the supplied keys and returns all metadata for
-// the target. It leaves other keys unchanged and requires writer access.
-func (r *controllerRoot) SetMetadata(ctx context.Context, req params.SetMetadataRequest) (params.MetadataResults, error) {
+// SetMetadata adds or updates the supplied keys. It leaves other keys
+// unchanged and requires writer access.
+func (r *controllerRoot) SetMetadata(ctx context.Context, req params.SetMetadataRequest) error {
 	target, err := parseMetadataTarget(req.Entity)
 	if err != nil {
-		return params.MetadataResults{}, err
+		return err
 	}
-	values, err := r.jimm.MetadataManager().SetMetadata(ctx, r.user, target, req.Metadata)
-	if err != nil {
-		return params.MetadataResults{}, err
-	}
-	return params.MetadataResults{Metadata: values}, nil
+	return r.jimm.MetadataManager().SetMetadata(ctx, r.user, target, req.Metadata)
 }
 
 // RemoveMetadata deletes the specified keys, or all keys if explicitly
 // requested. The caller needs writer access to the target's model.
 func (r *controllerRoot) RemoveMetadata(ctx context.Context, req params.RemoveMetadataRequest) error {
+	if req.All == (len(req.Keys) > 0) {
+		return errors.Codef(errors.CodeBadRequest, "specify either all metadata or a list of keys to delete")
+	}
 	target, err := parseMetadataTarget(req.Entity)
 	if err != nil {
 		return err
@@ -69,12 +68,12 @@ func (r *controllerRoot) QueryMetadata(ctx context.Context, req params.QueryMeta
 	if req.Matcher == nil || req.Matcher.Key == "" {
 		return params.QueryMetadataResponse{}, errors.Codef(errors.CodeBadRequest, "a metadata filter with a key is required")
 	}
-	matches, err := r.jimm.MetadataManager().QueryMetadata(ctx, r.user, &db.EntityMetadataMatcher{Key: req.Matcher.Key, Value: req.Matcher.Value})
+	rows, err := r.jimm.MetadataManager().QueryMetadata(ctx, r.user, &db.EntityMetadataMatcher{Key: req.Matcher.Key, Value: req.Matcher.Value})
 	if err != nil {
 		return params.QueryMetadataResponse{}, err
 	}
-	results := make([]params.MetadataMatch, 0, len(matches))
-	for _, row := range matches {
+	results := make([]params.MetadataMatch, 0, len(rows))
+	for _, row := range rows {
 		target, err := metadataTargetToParams(row.EntityMetadataTarget)
 		if err != nil {
 			return params.QueryMetadataResponse{}, err
