@@ -185,6 +185,13 @@ type ControllerInfo struct {
 	// Status contains the current status of the controller. The status
 	// will either be "available", "deprecated", or "unavailable".
 	Status jujuparams.EntityStatus `json:"status"`
+
+	// CreatedAt is when the controller was added to JAAS.
+	CreatedAt time.Time `json:"created-at" yaml:",omitempty"`
+
+	// Priority is the region priority for the filtered cloud
+	// region. It is only set when the cloud filter is set.
+	Priority int `json:"priority,omitempty" yaml:",omitempty"`
 }
 
 // ControllerDetails describes a controller details returned by ShowController.
@@ -262,6 +269,25 @@ type FindAuditEventsRequest struct {
 	// SortTime will sort by most recent (time descending) when true.
 	// When false no explicit ordering will be applied.
 	SortTime bool `json:"sortTime,omitempty"`
+}
+
+// A ListControllersRequest is the request that is sent in a
+// ListControllers method. All fields are optional.
+type ListControllersRequest struct {
+	// CloudTag and CloudRegion filter by served cloud region.
+	// CloudRegion is required when CloudTag is set.
+	CloudTag    string `json:"cloud-tag,omitempty"`
+	CloudRegion string `json:"cloud-region,omitempty"`
+
+	// Version is a major ("4") or major.minor ("4.1").
+	Version string `json:"version,omitempty"`
+
+	// Status is available, deprecated or unavailable.
+	Status string `json:"status,omitempty"`
+
+	// OrderBy is a list of key:direction pairs, for example
+	// "version:desc,priority:desc,created_at:desc,name:asc".
+	OrderBy string `json:"order-by,omitempty"`
 }
 
 // A ListControllersResponse is the response that is sent in a
