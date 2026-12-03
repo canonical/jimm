@@ -187,11 +187,11 @@ type ControllerInfo struct {
 	Status jujuparams.EntityStatus `json:"status"`
 
 	// CreatedAt is when the controller was added to JAAS.
-	CreatedAt time.Time `json:"created-at"`
+	CreatedAt time.Time `json:"created-at" yaml:",omitempty"`
 
 	// Priority is the region priority for the filtered cloud
 	// region. It is only set when the cloud filter is set.
-	Priority int `json:"priority,omitempty"`
+	Priority int `json:"priority,omitempty" yaml:",omitempty"`
 }
 
 // ControllerDetails describes a controller details returned by ShowController.
