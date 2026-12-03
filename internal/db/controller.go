@@ -183,12 +183,12 @@ type ControllerFilter struct {
 	// When no order is given, the default is:
 	//
 	//  1. version:desc
-	//  2. created_at:desc
-	//  3. name:asc
+	//  2. priority:desc (skipped when the cloud filter is not set)
+	//  3. created_at:desc
+	//  4. name:asc
 	//
-	// with priority:desc added after version when the cloud filter is
-	// set. Priority is only defined for a specific cloud region, so it is
-	// left out without the cloud filter. That is, the highest major.minor
+	// Priority is only defined for a specific cloud region, so it is left
+	// out without the cloud filter. That is, the highest major.minor
 	// first, then controllers deployed in the region before those that
 	// only support it, then the most recently added controller.
 	// Controllers still equal on every key are ordered by name, so the
