@@ -29,6 +29,7 @@ func (c ControllerBootstrap) ToControllerInfo() apiparams.ControllerInfo {
 	ci := apiparams.ControllerInfo{
 		Name:        c.Name,
 		CloudRegion: c.CloudRegion,
+		CreatedAt:   c.CreatedAt,
 		Status: jujuparams.EntityStatus{
 			Status: "bootstrapping",
 		},

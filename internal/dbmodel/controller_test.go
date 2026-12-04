@@ -183,5 +183,6 @@ func TestToAPIControllerInfo(t *testing.T) {
 		Status: jujuparams.EntityStatus{
 			Status: "available",
 		},
+		CreatedAt: ctl.CreatedAt,
 	})
 }

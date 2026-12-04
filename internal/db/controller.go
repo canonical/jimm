@@ -4,6 +4,7 @@ package db
 
 import (
 	"context"
+	"strings"
 
 	"gorm.io/gorm/clause"
 
@@ -145,6 +146,131 @@ func (d *Database) ForEachController(ctx context.Context, f func(*dbmodel.Contro
 		}
 	}
 	return nil
+}
+
+// ControllerFilter selects and orders the controllers returned by
+// FilterControllers. Every field is optional. FilterControllers does not
+// check the filter, the caller must validate it first.
+type ControllerFilter struct {
+	// Cloud and Region select the controllers that serve the cloud
+	// region, whether they are deployed in it or only support it. The
+	// caller must set them together; Region is ignored without Cloud.
+	Cloud  string
+	Region string
+
+	// Version is a major ("4") or major.minor ("4.1") agent version. A
+	// major version matches any minor version, and a major.minor version
+	// matches any patch version.
+	Version string
+
+	// Status is available, deprecated or unavailable. An unavailable
+	// controller is unavailable even when it is deprecated.
+	Status string
+
+	// OrderBy is a comma-separated list of key:direction pairs, used to
+	// order the result.
+	OrderBy string
+}
+
+// The major and minor agent versions, as numbers. Anything after the
+// minor version, such as the patch version or a "-beta2" tag, is ignored.
+// They are NULL when the agent version is empty or cannot be parsed.
+const (
+	agentMajorVersionSQL = `substring(controllers.agent_version from '^(\d+)')::int`
+	agentMinorVersionSQL = `substring(controllers.agent_version from '^\d+\.(\d+)')::int`
+)
+
+// controllerNameSQL compares controller names by byte value, so the order
+// does not depend on the collation of the database.
+const controllerNameSQL = `controllers.name COLLATE "C"`
+
+// controllerOrderColumns maps each OrderBy key to the columns it orders by.
+// Only these columns are ever put into the ORDER BY clause, so user input
+// never reaches the SQL.
+var controllerOrderColumns = map[string][]string{
+	"version":    {agentMajorVersionSQL, agentMinorVersionSQL},
+	"priority":   {"crp.priority"},
+	"created_at": {"controllers.created_at"},
+	"name":       {controllerNameSQL},
+}
+
+// FilterControllers returns the controllers that match the filter, in the
+// filter's order, with their cloud regions loaded.
+func (d *Database) FilterControllers(ctx context.Context, filter ControllerFilter) (_ []dbmodel.Controller, err error) {
+	const op = "db.FilterControllers"
+
+	if err := d.ready(); err != nil {
+		return nil, err
+	}
+
+	durationObserver := servermon.DurationObserver(servermon.DBQueryDurationHistogram, op)
+	defer durationObserver()
+	defer servermon.ErrorCounter(servermon.DBQueryErrorCount, &err, op)
+
+	db := d.DB.WithContext(ctx).Model(&dbmodel.Controller{}).Select("controllers.*")
+
+	if filter.Cloud != "" {
+		db = db.
+			Joins("JOIN cloud_region_controller_priorities AS crp ON crp.controller_id = controllers.id AND crp.deleted_at IS NULL").
+			Joins("JOIN cloud_regions AS cr ON cr.id = crp.cloud_region_id").
+			Where("cr.cloud_name = ? AND cr.name = ?", filter.Cloud, filter.Region)
+	}
+
+	if filter.Version != "" {
+		major, minor, _ := strings.Cut(filter.Version, ".")
+		db = db.Where(agentMajorVersionSQL+" = CAST(? AS int)", major)
+		if minor != "" {
+			db = db.Where(agentMinorVersionSQL+" = CAST(? AS int)", minor)
+		}
+	}
+
+	switch filter.Status {
+	case "available":
+		db = db.Where("controllers.unavailable_since IS NULL AND NOT controllers.deprecated")
+	case "deprecated":
+		db = db.Where("controllers.unavailable_since IS NULL AND controllers.deprecated")
+	case "unavailable":
+		db = db.Where("controllers.unavailable_since IS NOT NULL")
+	}
+
+	orderBy := filter.OrderBy
+	if orderBy == "" {
+		orderBy = defaultOrder(filter.Cloud != "")
+	}
+	orderedByName := false
+	for term := range strings.SplitSeq(orderBy, ",") {
+		key, dir, _ := strings.Cut(strings.TrimSpace(term), ":")
+		sqlDir := "ASC"
+		if dir == "desc" {
+			sqlDir = "DESC"
+		}
+		for _, column := range controllerOrderColumns[key] {
+			db = db.Order(column + " " + sqlDir + " NULLS LAST")
+		}
+		orderedByName = orderedByName || key == "name"
+	}
+
+	if !orderedByName {
+		db = db.Order(controllerNameSQL + " ASC")
+	}
+
+	db = db.Preload("CloudRegions").Preload("CloudRegions.CloudRegion")
+
+	var controllers []dbmodel.Controller
+	if err := db.Find(&controllers).Error; err != nil {
+		return nil, dbError(err)
+	}
+	return controllers, nil
+}
+
+// defaultOrder returns the OrderBy used by FilterControllers when none is
+// given. Priority is only included with the cloud filter, as it is only
+// defined for a specific cloud region.
+func defaultOrder(hasCloud bool) string {
+	if hasCloud {
+		return "version:desc,priority:desc,created_at:desc,name:asc"
+	}
+	return "version:desc,created_at:desc,name:asc"
 }
 
 // ForEachControllerModel iterates through every model running on the given

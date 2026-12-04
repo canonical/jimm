@@ -67,7 +67,7 @@ func TestListControllersAdmin(t *testing.T) {
 // assertControllerInfos verifies that the controller infos match expectations, including API addresses.
 func assertControllerInfos(c *qt.C, actual []apiparams.ControllerInfo, expected []apiparams.ControllerInfo, confs *jimmtest.ControllersConfig) {
 	c.Check(actual, qt.CmpEquals(
-		cmpopts.IgnoreFields(apiparams.ControllerInfo{}, "AgentVersion", "APIAddresses"),
+		cmpopts.IgnoreFields(apiparams.ControllerInfo{}, "AgentVersion", "APIAddresses", "CreatedAt"),
 		cmpopts.SortSlices(func(a, b apiparams.ControllerInfo) bool {
 			return a.UUID < b.UUID
 		}),
@@ -173,7 +173,7 @@ func TestListControllersOrdinaryUser(t *testing.T) {
 	client := api.NewClient(conn)
 	cis, err := client.ListControllers(t.Context())
 	c.Assert(err, qt.Equals, nil)
-	c.Check(cis, qt.DeepEquals, []apiparams.ControllerInfo{
+	c.Check(cis, qt.CmpEquals(cmpopts.IgnoreFields(apiparams.ControllerInfo{}, "CreatedAt")), []apiparams.ControllerInfo{
 		{
 			Name:     "dummy-0",
 			UUID:     "00000001-0000-0000-0000-000000000000",
