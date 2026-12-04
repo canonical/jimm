@@ -140,10 +140,75 @@ func TestFilterControllers(t *testing.T) {
 		args:          juju.ListControllersArgs{Version: "3"},
 		expectedNames: []string{},
 	}, {
-		about:         "database errors are returned",
+		about:         "cloud without region",
 		user:          bob,
 		args:          juju.ListControllersArgs{Cloud: "openstack"},
 		expectedError: `cloud region is required when cloud "openstack" is set`,
+	}, {
+		about:         "region without cloud",
+		user:          bob,
+		args:          juju.ListControllersArgs{Region: "r1"},
+		expectedError: `cloud is required when cloud region "r1" is set`,
+	}, {
+		about:         "full version",
+		user:          bob,
+		args:          juju.ListControllersArgs{Version: "4.1.3"},
+		expectedError: `invalid version "4.1.3": .*`,
+	}, {
+		about:         "prefixed version",
+		user:          bob,
+		args:          juju.ListControllersArgs{Version: "v4"},
+		expectedError: `invalid version "v4": .*`,
+	}, {
+		about:         "unknown status",
+		user:          bob,
+		args:          juju.ListControllersArgs{Status: "pending"},
+		expectedError: `invalid status "pending": must be available, deprecated, unavailable or bootstrapping`,
+	}, {
+		about:         "unknown order key",
+		user:          bob,
+		args:          juju.ListControllersArgs{OrderBy: "uuid:asc"},
+		expectedError: `invalid order key "uuid": .*`,
+	}, {
+		about:         "missing order direction",
+		user:          bob,
+		args:          juju.ListControllersArgs{OrderBy: "name"},
+		expectedError: `invalid order direction "" for key "name": .*`,
+	}, {
+		about:         "invalid order direction",
+		user:          bob,
+		args:          juju.ListControllersArgs{OrderBy: "name:up"},
+		expectedError: `invalid order direction "up" for key "name": .*`,
+	}, {
+		about:         "empty order term",
+		user:          bob,
+		args:          juju.ListControllersArgs{OrderBy: "name:asc,"},
+		expectedError: `invalid order key "": .*`,
+	}, {
+		about:         "repeated order key",
+		user:          bob,
+		args:          juju.ListControllersArgs{OrderBy: "name:asc,name:desc"},
+		expectedError: `order key "name" is repeated`,
+	}, {
+		about:         "priority order without the cloud filter",
+		user:          bob,
+		args:          juju.ListControllersArgs{OrderBy: "priority:desc"},
+		expectedError: `order key "priority" requires the cloud filter`,
+	}, {
+		about:         "pending bootstraps: region without cloud",
+		user:          alice,
+		args:          juju.ListControllersArgs{Region: "r1", Status: "bootstrapping"},
+		expectedError: `cloud is required when cloud region "r1" is set`,
+	}, {
+		about:         "pending bootstraps: invalid version",
+		user:          alice,
+		args:          juju.ListControllersArgs{Version: "v4", Status: "bootstrapping"},
+		expectedError: `invalid version "v4": .*`,
+	}, {
+		about:         "pending bootstraps: invalid order",
+		user:          alice,
+		args:          juju.ListControllersArgs{OrderBy: "uuid:asc", Status: "bootstrapping"},
+		expectedError: `invalid order key "uuid": .*`,
 	}, {
 		about:         "admins get pending bootstraps",
 		user:          alice,

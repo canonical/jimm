@@ -4,7 +4,6 @@ package db
 
 import (
 	"context"
-	"regexp"
 	"strings"
 
 	"gorm.io/gorm/clause"
@@ -150,11 +149,12 @@ func (d *Database) ForEachController(ctx context.Context, f func(*dbmodel.Contro
 }
 
 // ControllerFilter selects and orders the controllers returned by
-// FilterControllers. Every field is optional.
+// FilterControllers. Every field is optional. FilterControllers does not
+// check the filter, the caller must validate it first.
 type ControllerFilter struct {
 	// Cloud and Region select the controllers that serve the cloud
-	// region, whether they are deployed in it or only support it. They
-	// must be set together.
+	// region, whether they are deployed in it or only support it. The
+	// caller must set them together; Region is ignored without Cloud.
 	Cloud  string
 	Region string
 
@@ -194,13 +194,8 @@ var controllerOrderColumns = map[string][]string{
 	"name":       {controllerNameSQL},
 }
 
-// controllerVersionRE matches a major or major.minor version filter. Each
-// part is at most 9 digits, so it always fits in an int.
-var controllerVersionRE = regexp.MustCompile(`^(\d{1,9})(?:\.(\d{1,9}))?$`)
-
 // FilterControllers returns the controllers that match the filter, in the
-// filter's order, with their cloud regions loaded. It returns a bad request
-// error when the filter is invalid.
+// filter's order, with their cloud regions loaded.
 func (d *Database) FilterControllers(ctx context.Context, filter ControllerFilter) (_ []dbmodel.Controller, err error) {
 	const op = "db.FilterControllers"
 
@@ -214,12 +209,7 @@ func (d *Database) FilterControllers(ctx context.Context, filter ControllerFilte
 
 	db := d.DB.WithContext(ctx).Model(&dbmodel.Controller{}).Select("controllers.*")
 
-	switch {
-	case filter.Cloud != "" && filter.Region == "":
-		return nil, errors.Codef(errors.CodeBadRequest, "cloud region is required when cloud %q is set", filter.Cloud)
-	case filter.Cloud == "" && filter.Region != "":
-		return nil, errors.Codef(errors.CodeBadRequest, "cloud is required when cloud region %q is set", filter.Region)
-	case filter.Cloud != "":
+	if filter.Cloud != "" {
 		db = db.
 			Joins("JOIN cloud_region_controller_priorities AS crp ON crp.controller_id = controllers.id AND crp.deleted_at IS NULL").
 			Joins("JOIN cloud_regions AS cr ON cr.id = crp.cloud_region_id").
@@ -227,53 +217,40 @@ func (d *Database) FilterControllers(ctx context.Context, filter ControllerFilte
 	}
 
 	if filter.Version != "" {
-		m := controllerVersionRE.FindStringSubmatch(filter.Version)
-		if m == nil {
-			return nil, errors.Codef(errors.CodeBadRequest, `invalid version %q: must be a major ("4") or major.minor ("4.1") version`, filter.Version)
-		}
-		db = db.Where(agentMajorVersionSQL+" = CAST(? AS int)", m[1])
-		if m[2] != "" {
-			db = db.Where(agentMinorVersionSQL+" = CAST(? AS int)", m[2])
+		major, minor, _ := strings.Cut(filter.Version, ".")
+		db = db.Where(agentMajorVersionSQL+" = CAST(? AS int)", major)
+		if minor != "" {
+			db = db.Where(agentMinorVersionSQL+" = CAST(? AS int)", minor)
 		}
 	}
 
 	switch filter.Status {
-	case "":
 	case "available":
 		db = db.Where("controllers.unavailable_since IS NULL AND NOT controllers.deprecated")
 	case "deprecated":
 		db = db.Where("controllers.unavailable_since IS NULL AND controllers.deprecated")
 	case "unavailable":
 		db = db.Where("controllers.unavailable_since IS NOT NULL")
-	default:
-		return nil, errors.Codef(errors.CodeBadRequest, "invalid status %q: must be available, deprecated or unavailable", filter.Status)
 	}
 
 	orderBy := filter.OrderBy
 	if orderBy == "" {
 		orderBy = defaultOrder(filter.Cloud != "")
 	}
-	seen := make(map[string]bool)
+	orderedByName := false
 	for term := range strings.SplitSeq(orderBy, ",") {
 		key, dir, _ := strings.Cut(strings.TrimSpace(term), ":")
-		columns, ok := controllerOrderColumns[key]
-		switch {
-		case !ok:
-			return nil, errors.Codef(errors.CodeBadRequest, "invalid order key %q: must be version, priority, created_at or name", key)
-		case dir != "asc" && dir != "desc":
-			return nil, errors.Codef(errors.CodeBadRequest, "invalid order direction %q for key %q: must be asc or desc", dir, key)
-		case seen[key]:
-			return nil, errors.Codef(errors.CodeBadRequest, "order key %q is repeated", key)
-		case key == "priority" && filter.Cloud == "":
-			return nil, errors.Codef(errors.CodeBadRequest, "order key %q requires the cloud filter", key)
+		sqlDir := "ASC"
+		if dir == "desc" {
+			sqlDir = "DESC"
 		}
-		seen[key] = true
-		for _, column := range columns {
-			db = db.Order(column + " " + strings.ToUpper(dir) + " NULLS LAST")
+		for _, column := range controllerOrderColumns[key] {
+			db = db.Order(column + " " + sqlDir + " NULLS LAST")
 		}
+		orderedByName = orderedByName || key == "name"
 	}
 
-	if !seen["name"] {
+	if !orderedByName {
 		db = db.Order(controllerNameSQL + " ASC")
 	}
 

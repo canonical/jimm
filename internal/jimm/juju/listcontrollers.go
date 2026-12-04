@@ -5,13 +5,17 @@ package juju
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/juju/zaputil/zapctx"
 	"go.uber.org/zap"
 
 	"github.com/canonical/jimm/v3/internal/db"
 	"github.com/canonical/jimm/v3/internal/dbmodel"
+	"github.com/canonical/jimm/v3/internal/errors"
 	"github.com/canonical/jimm/v3/internal/openfga"
 	ofganames "github.com/canonical/jimm/v3/internal/openfga/names"
 	apiparams "github.com/canonical/jimm/v3/pkg/api/params"
@@ -32,6 +36,52 @@ type ListControllersArgs struct {
 	OrderBy string
 }
 
+// controllerVersionRE matches a major or major.minor version filter. Each
+// part is at most 9 digits, so it always fits in an int.
+var controllerVersionRE = regexp.MustCompile(`^\d{1,9}(\.\d{1,9})?$`)
+
+// controllerOrderKeys are the keys OrderBy accepts.
+var controllerOrderKeys = []string{"version", "priority", "created_at", "name"}
+
+// validate checks every argument, so controllers and pending bootstraps
+// reject the same invalid input.
+func (args ListControllersArgs) validate() error {
+	switch {
+	case args.Cloud != "" && args.Region == "":
+		return errors.Codef(errors.CodeBadRequest, "cloud region is required when cloud %q is set", args.Cloud)
+	case args.Cloud == "" && args.Region != "":
+		return errors.Codef(errors.CodeBadRequest, "cloud is required when cloud region %q is set", args.Region)
+	case args.Version != "" && !controllerVersionRE.MatchString(args.Version):
+		return errors.Codef(errors.CodeBadRequest, `invalid version %q: must be a major ("4") or major.minor ("4.1") version`, args.Version)
+	}
+
+	switch args.Status {
+	case "", "available", "deprecated", "unavailable", statusBootstrapping:
+	default:
+		return errors.Codef(errors.CodeBadRequest, "invalid status %q: must be available, deprecated, unavailable or bootstrapping", args.Status)
+	}
+
+	if args.OrderBy == "" {
+		return nil
+	}
+	seen := make(map[string]bool)
+	for term := range strings.SplitSeq(args.OrderBy, ",") {
+		key, dir, _ := strings.Cut(strings.TrimSpace(term), ":")
+		switch {
+		case !slices.Contains(controllerOrderKeys, key):
+			return errors.Codef(errors.CodeBadRequest, "invalid order key %q: must be version, priority, created_at or name", key)
+		case dir != "asc" && dir != "desc":
+			return errors.Codef(errors.CodeBadRequest, "invalid order direction %q for key %q: must be asc or desc", dir, key)
+		case seen[key]:
+			return errors.Codef(errors.CodeBadRequest, "order key %q is repeated", key)
+		case key == "priority" && args.Cloud == "":
+			return errors.Codef(errors.CodeBadRequest, "order key %q requires the cloud filter", key)
+		}
+		seen[key] = true
+	}
+	return nil
+}
+
 // FilterControllers returns the controllers the user has can_addmodel to
 // that match the given filters, in the given order. JIMM admins can add
 // models to every controller. An empty list is returned when no controller
@@ -44,6 +94,10 @@ type ListControllersArgs struct {
 // It backs version 5 of the JIMM facade's ListControllers. Version 4 uses
 // ListControllers, which is unchanged.
 func (j *JujuManager) FilterControllers(ctx context.Context, user *openfga.User, args ListControllersArgs) ([]apiparams.ControllerInfo, error) {
+	if err := args.validate(); err != nil {
+		return nil, err
+	}
+
 	var controllers []apiparams.ControllerInfo
 	var err error
 	if args.Status == statusBootstrapping {

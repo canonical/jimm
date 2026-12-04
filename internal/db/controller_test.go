@@ -567,64 +567,6 @@ func (s *dbSuite) TestFilterControllers(c *qt.C) {
 		})
 	}
 
-	errorTests := []struct {
-		about         string
-		filter        db.ControllerFilter
-		expectedError string
-	}{{
-		about:         "cloud without region",
-		filter:        db.ControllerFilter{Cloud: "test-cloud"},
-		expectedError: `cloud region is required when cloud "test-cloud" is set`,
-	}, {
-		about:         "region without cloud",
-		filter:        db.ControllerFilter{Region: "r1"},
-		expectedError: `cloud is required when cloud region "r1" is set`,
-	}, {
-		about:         "full version",
-		filter:        db.ControllerFilter{Version: "4.1.3"},
-		expectedError: `invalid version "4.1.3": .*`,
-	}, {
-		about:         "prefixed version",
-		filter:        db.ControllerFilter{Version: "v4"},
-		expectedError: `invalid version "v4": .*`,
-	}, {
-		about:         "unknown status",
-		filter:        db.ControllerFilter{Status: "pending"},
-		expectedError: `invalid status "pending": .*`,
-	}, {
-		about:         "unknown order key",
-		filter:        db.ControllerFilter{OrderBy: "uuid:asc"},
-		expectedError: `invalid order key "uuid": .*`,
-	}, {
-		about:         "missing direction",
-		filter:        db.ControllerFilter{OrderBy: "name"},
-		expectedError: `invalid order direction "" for key "name": .*`,
-	}, {
-		about:         "invalid direction",
-		filter:        db.ControllerFilter{OrderBy: "name:up"},
-		expectedError: `invalid order direction "up" for key "name": .*`,
-	}, {
-		about:         "empty term",
-		filter:        db.ControllerFilter{OrderBy: "name:asc,"},
-		expectedError: `invalid order key "": .*`,
-	}, {
-		about:         "repeated key",
-		filter:        db.ControllerFilter{OrderBy: "name:asc,name:desc"},
-		expectedError: `order key "name" is repeated`,
-	}, {
-		about:         "priority without the cloud filter",
-		filter:        db.ControllerFilter{OrderBy: "priority:desc"},
-		expectedError: `order key "priority" requires the cloud filter`,
-	}}
-
-	for _, test := range errorTests {
-		c.Run(test.about, func(c *qt.C) {
-			_, err := s.Database.FilterControllers(ctx, test.filter)
-			c.Assert(err, qt.ErrorMatches, test.expectedError)
-			c.Check(errors.ErrorCode(err), qt.Equals, errors.CodeBadRequest)
-		})
-	}
-
 	c.Run("deleted region priorities are ignored", func(c *qt.C) {
 		cl := dbmodel.Cloud{Name: "test-cloud"}
 		err := s.Database.GetCloud(ctx, &cl)
