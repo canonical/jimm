@@ -5,6 +5,7 @@ package juju
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"github.com/juju/zaputil/zapctx"
 	"go.uber.org/zap"
@@ -12,6 +13,7 @@ import (
 	"github.com/canonical/jimm/v3/internal/db"
 	"github.com/canonical/jimm/v3/internal/dbmodel"
 	"github.com/canonical/jimm/v3/internal/openfga"
+	ofganames "github.com/canonical/jimm/v3/internal/openfga/names"
 	apiparams "github.com/canonical/jimm/v3/pkg/api/params"
 )
 
@@ -33,8 +35,7 @@ type ListControllersArgs struct {
 // FilterControllers returns the controllers the user has can_addmodel to
 // that match the given filters, in the given order. JIMM admins can add
 // models to every controller. An empty list is returned when no controller
-// matches. An error checking the user's access to a controller fails the
-// call, so a controller is never left out by mistake.
+// matches.
 //
 // Pending bootstraps are only listed with the bootstrapping status filter,
 // and only to JIMM admins. They have no version, so a version filter
@@ -59,9 +60,6 @@ func (j *JujuManager) FilterControllers(ctx context.Context, user *openfga.User,
 		first = controllers[0].Name
 	}
 
-	// This is a low cost log, operators aren't going to be listing often and it is worth keeping
-	// this log for debugging purposes (despite being info, it is preferable to keep it always
-	// printed)
 	zapctx.Info(ctx, "filtered controllers",
 		zap.String("user", user.Name),
 		zap.String("cloud", args.Cloud),
@@ -83,18 +81,34 @@ func (j *JujuManager) filterControllers(ctx context.Context, user *openfga.User,
 		return nil, err
 	}
 
+	contextualTuples, err := user.ContextualTuples()
+	if err != nil {
+		return nil, err
+	}
+	checks := make([]openfga.TupleWithCorrelationId, len(dbControllers))
+	for i, c := range dbControllers {
+		checks[i] = openfga.TupleWithCorrelationId{
+			Tuple: &openfga.Tuple{
+				Object:   ofganames.ConvertTag(user.ResourceTag()),
+				Relation: ofganames.CanAddModelRelation,
+				Target:   ofganames.ConvertTag(c.ResourceTag()),
+			},
+			CorrelationId:    strconv.Itoa(i),
+			ContextualTuples: contextualTuples,
+		}
+	}
+	allowed, err := j.OpenFGAClient.BatchCheckRelations(ctx, checks)
+	if err != nil {
+		return nil, fmt.Errorf("failed to verify permissions for adding models to controllers: %w", err)
+	}
+
 	controllers := make([]apiparams.ControllerInfo, 0, len(dbControllers))
 	for i := range dbControllers {
-		c := &dbControllers[i]
-		canAddModel, err := user.IsAllowedAddModelToController(ctx, c.ResourceTag())
-		if err != nil {
-			return nil, fmt.Errorf("failed to verify permissions for adding model to controller %q: %w", c.Name, err)
-		}
-		if !canAddModel {
+		if !allowed[strconv.Itoa(i)] {
 			continue
 		}
+		c := &dbControllers[i]
 		info := c.ToControllerInfo()
-		info.CreatedAt = c.CreatedAt
 		if args.Cloud != "" {
 			info.Priority = regionPriority(c, args.Cloud, args.Region)
 		}
@@ -132,9 +146,7 @@ func (j *JujuManager) filterControllerBootstraps(ctx context.Context, user *open
 		if args.Cloud != "" && (b.CloudName != args.Cloud || b.CloudRegion != args.Region) {
 			continue
 		}
-		info := b.ToControllerInfo()
-		info.CreatedAt = b.CreatedAt
-		controllers = append(controllers, info)
+		controllers = append(controllers, b.ToControllerInfo())
 	}
 	return controllers, nil
 }

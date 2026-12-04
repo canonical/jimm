@@ -167,32 +167,8 @@ type ControllerFilter struct {
 	// controller is unavailable even when it is deprecated.
 	Status string
 
-	// OrderBy is a comma-separated list of key:direction pairs, using the
-	// keys version, priority, created_at and name, and the directions asc
-	// and desc. Priority requires the cloud filter.
-	//
-	// The keys are compared in turn like SQL's ORDER BY. That is,
-	// controllers are sorted by the first key, and each later key only
-	// breaks ties between controllers that are equal on every key before
-	// it. For example, with "version:desc,priority:desc", two 4.1
-	// controllers tie on version, so the one with the higher priority
-	// comes first. Version compares major.minor only, so 4.1.2 and 4.1.4
-	// tie. Controllers with an unknown version sort last, whatever the
-	// direction.
-	//
-	// When no order is given, the default is:
-	//
-	//  1. version:desc
-	//  2. priority:desc (skipped when the cloud filter is not set)
-	//  3. created_at:desc
-	//  4. name:asc
-	//
-	// Priority is only defined for a specific cloud region, so it is left
-	// out without the cloud filter. That is, the highest major.minor
-	// first, then controllers deployed in the region before those that
-	// only support it, then the most recently added controller.
-	// Controllers still equal on every key are ordered by name, so the
-	// same controllers always come back in the same order.
+	// OrderBy is a comma-separated list of key:direction pairs, used to
+	// order the result.
 	OrderBy string
 }
 
@@ -274,12 +250,8 @@ func (d *Database) FilterControllers(ctx context.Context, filter ControllerFilte
 	}
 
 	orderBy := filter.OrderBy
-	switch {
-	case orderBy != "":
-	case filter.Cloud != "":
-		orderBy = "version:desc,priority:desc,created_at:desc,name:asc"
-	default:
-		orderBy = "version:desc,created_at:desc,name:asc"
+	if orderBy == "" {
+		orderBy = defaultOrder(filter.Cloud != "")
 	}
 	seen := make(map[string]bool)
 	for term := range strings.SplitSeq(orderBy, ",") {
@@ -300,7 +272,10 @@ func (d *Database) FilterControllers(ctx context.Context, filter ControllerFilte
 			db = db.Order(column + " " + strings.ToUpper(dir) + " NULLS LAST")
 		}
 	}
-	db = db.Order(controllerNameSQL + " ASC")
+
+	if !seen["name"] {
+		db = db.Order(controllerNameSQL + " ASC")
+	}
 
 	db = db.Preload("CloudRegions").Preload("CloudRegions.CloudRegion")
 
@@ -309,6 +284,16 @@ func (d *Database) FilterControllers(ctx context.Context, filter ControllerFilte
 		return nil, dbError(err)
 	}
 	return controllers, nil
+}
+
+// defaultOrder returns the OrderBy used by FilterControllers when none is
+// given. Priority is only included with the cloud filter, as it is only
+// defined for a specific cloud region.
+func defaultOrder(hasCloud bool) string {
+	if hasCloud {
+		return "version:desc,priority:desc,created_at:desc,name:asc"
+	}
+	return "version:desc,created_at:desc,name:asc"
 }
 
 // ForEachControllerModel iterates through every model running on the given
