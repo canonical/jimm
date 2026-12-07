@@ -406,7 +406,8 @@ func TestRemoveAndAddController(t *testing.T) {
 	c.Assert(err, qt.Equals, nil)
 	ciNew, err := client.AddController(t.Context(), &acr)
 	c.Assert(err, qt.Equals, nil)
-	c.Assert(ci, qt.DeepEquals, ciNew)
+	// The re-added controller is a new row, so it has a new creation time.
+	c.Assert(ci, qt.CmpEquals(cmpopts.IgnoreFields(apiparams.ControllerInfo{}, "CreatedAt")), ciNew)
 }
 
 func TestAddControllerCustomTLSHostname(t *testing.T) {
