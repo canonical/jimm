@@ -109,11 +109,6 @@ func (j *JujuManager) FilterControllers(ctx context.Context, user *openfga.User,
 		return nil, err
 	}
 
-	var first string
-	if len(controllers) > 0 {
-		first = controllers[0].Name
-	}
-
 	zapctx.Info(ctx, "filtered controllers",
 		zap.String("user", user.Name),
 		zap.String("cloud", args.Cloud),
@@ -122,7 +117,6 @@ func (j *JujuManager) FilterControllers(ctx context.Context, user *openfga.User,
 		zap.String("status", args.Status),
 		zap.String("order", args.OrderBy),
 		zap.Int("matches", len(controllers)),
-		zap.String("first", first),
 	)
 	return controllers, nil
 }
