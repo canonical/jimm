@@ -114,6 +114,7 @@ func (c Controller) ToControllerInfo() apiparams.ControllerInfo {
 	ci.CloudTag = names.NewCloudTag(c.CloudName).String()
 	ci.CloudRegion = c.CloudRegion
 	ci.AgentVersion = c.AgentVersion
+	ci.CreatedAt = c.CreatedAt
 	switch {
 	case c.UnavailableSince.Valid:
 		ci.Status = jujuparams.EntityStatus{

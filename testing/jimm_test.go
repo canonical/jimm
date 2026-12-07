@@ -67,7 +67,7 @@ func TestListControllersAdmin(t *testing.T) {
 // assertControllerInfos verifies that the controller infos match expectations, including API addresses.
 func assertControllerInfos(c *qt.C, actual []apiparams.ControllerInfo, expected []apiparams.ControllerInfo, confs *jimmtest.ControllersConfig) {
 	c.Check(actual, qt.CmpEquals(
-		cmpopts.IgnoreFields(apiparams.ControllerInfo{}, "AgentVersion", "APIAddresses"),
+		cmpopts.IgnoreFields(apiparams.ControllerInfo{}, "AgentVersion", "APIAddresses", "CreatedAt"),
 		cmpopts.SortSlices(func(a, b apiparams.ControllerInfo) bool {
 			return a.UUID < b.UUID
 		}),
@@ -173,7 +173,7 @@ func TestListControllersOrdinaryUser(t *testing.T) {
 	client := api.NewClient(conn)
 	cis, err := client.ListControllers(t.Context())
 	c.Assert(err, qt.Equals, nil)
-	c.Check(cis, qt.DeepEquals, []apiparams.ControllerInfo{
+	c.Check(cis, qt.CmpEquals(cmpopts.IgnoreFields(apiparams.ControllerInfo{}, "CreatedAt")), []apiparams.ControllerInfo{
 		{
 			Name:     "dummy-0",
 			UUID:     "00000001-0000-0000-0000-000000000000",
@@ -406,7 +406,8 @@ func TestRemoveAndAddController(t *testing.T) {
 	c.Assert(err, qt.Equals, nil)
 	ciNew, err := client.AddController(t.Context(), &acr)
 	c.Assert(err, qt.Equals, nil)
-	c.Assert(ci, qt.DeepEquals, ciNew)
+	// The re-added controller is a new row, so it has a new creation time.
+	c.Assert(ci, qt.CmpEquals(cmpopts.IgnoreFields(apiparams.ControllerInfo{}, "CreatedAt")), ciNew)
 }
 
 func TestAddControllerCustomTLSHostname(t *testing.T) {
