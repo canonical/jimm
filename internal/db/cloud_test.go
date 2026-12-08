@@ -8,7 +8,6 @@ import (
 
 	qt "github.com/frankban/quicktest"
 	"github.com/google/go-cmp/cmp/cmpopts"
-	"gorm.io/gorm"
 
 	"github.com/canonical/jimm/v3/internal/db"
 	"github.com/canonical/jimm/v3/internal/dbmodel"
@@ -448,11 +447,7 @@ func TestDeleteCloudRegionControllerPriorityUnconfiguredDatabase(t *testing.T) {
 func (s *dbSuite) TestDeleteCloudRegionControllerPriority(c *qt.C) {
 	ctx := context.Background()
 
-	crp := dbmodel.CloudRegionControllerPriority{
-		Model: gorm.Model{
-			ID: 1,
-		},
-	}
+	crp := dbmodel.CloudRegionControllerPriority{ID: 1}
 
 	err := s.Database.DeleteCloudRegionControllerPriority(ctx, &crp)
 	c.Check(errors.ErrorCode(err), qt.Equals, errors.CodeUpgradeInProgress)
@@ -510,4 +505,76 @@ controllers:
 			c.Assert(controllerPriority.ID, qt.Not(qt.Equals), crp.ID)
 		}
 	}
+}
+
+// TestCloudRegionControllerPriorityUnique checks that migration 1001 removes
+// soft-deleted and duplicate priorities, and that the index then rejects new
+// duplicates.
+func (s *dbSuite) TestCloudRegionControllerPriorityUnique(c *qt.C) {
+	ctx := context.Background()
+
+	migrations, err := migrationsBelow(1001)
+	c.Assert(err, qt.IsNil)
+	err = s.Database.MigrateFromSource(ctx, migrations, "migrations")
+	c.Assert(err, qt.IsNil)
+
+	env := jimmtest.ParseEnvironment(c, `clouds:
+- name: test-cloud
+  type: testp
+  regions:
+  - name: r1
+controllers:
+- name: test
+  uuid: 00000001-0000-0000-0000-000000000001
+  cloud: test-cloud
+  region: r1
+  cloud-regions:
+  - cloud: test-cloud
+    region: r1
+    priority: 1
+`)
+	env.PopulateDB(c, s.Database)
+
+	region, err := s.Database.FindRegionByCloudName(ctx, "test-cloud", "r1")
+	c.Assert(err, qt.IsNil)
+	newPriority := func(priority uint) *dbmodel.CloudRegionControllerPriority {
+		return &dbmodel.CloudRegionControllerPriority{
+			CloudRegionID: region.ID,
+			ControllerID:  region.Controllers[0].ControllerID,
+			Priority:      priority,
+		}
+	}
+
+	// Before the migration, duplicates can be added. PopulateDB added the
+	// first, at priority 1.
+	for _, priority := range []uint{10, 1} {
+		err := s.Database.DB.Create(newPriority(priority)).Error
+		c.Assert(err, qt.IsNil)
+	}
+	// A soft-deleted priority is removed before the duplicates, so its higher
+	// priority is not kept.
+	err = s.Database.DB.Exec(
+		"INSERT INTO cloud_region_controller_priorities (cloud_region_id, controller_id, priority, deleted_at) VALUES (?, ?, 100, now())",
+		region.ID, region.Controllers[0].ControllerID,
+	).Error
+	c.Assert(err, qt.IsNil)
+
+	err = s.Database.Migrate(ctx)
+	c.Assert(err, qt.IsNil)
+
+	// The highest priority is kept.
+	var priorities []dbmodel.CloudRegionControllerPriority
+	err = s.Database.DB.Where("cloud_region_id = ?", region.ID).Find(&priorities).Error
+	c.Assert(err, qt.IsNil)
+	c.Assert(priorities, qt.HasLen, 1)
+	c.Check(priorities[0].Priority, qt.Equals, uint(10))
+
+	err = s.Database.DB.Create(newPriority(1)).Error
+	c.Check(err, qt.ErrorMatches, `.*duplicate key value violates unique constraint "idx_cloud_region_controller_priorities_region_controller".*`)
+
+	// A deleted priority does not stop the controller being re-added.
+	err = s.Database.DeleteCloudRegionControllerPriority(ctx, &priorities[0])
+	c.Assert(err, qt.IsNil)
+	err = s.Database.DB.Create(newPriority(1)).Error
+	c.Check(err, qt.IsNil)
 }
