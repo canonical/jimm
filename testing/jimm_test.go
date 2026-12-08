@@ -119,6 +119,37 @@ func checkControllerDetailAddresses(actual apiparams.ControllerDetails, confs *j
 	}
 }
 
+func TestFilterControllers(t *testing.T) {
+	c := qt.New(t)
+	s := jimmtest.SetupJimmWithControllers(c)
+
+	conn := s.Open(c, nil, "alice@canonical.com", nil)
+	defer conn.Close()
+	client := api.NewClient(conn)
+
+	var expected []string
+	for name := range s.GetControllersConfig(c).Controllers {
+		expected = append(expected, name)
+	}
+	slices.Sort(expected)
+
+	cis, err := client.FilterControllers(t.Context(), &apiparams.ListControllersRequest{
+		CloudTag:    names.NewCloudTag(jimmtest.TestE2ECloudName).String(),
+		CloudRegion: jimmtest.TestE2ECloudRegionName,
+		Status:      "available",
+		OrderBy:     "name:asc",
+	})
+	c.Assert(err, qt.IsNil)
+	got := make([]string, len(cis))
+	for i, ci := range cis {
+		got[i] = ci.Name
+	}
+	c.Check(got, qt.DeepEquals, expected)
+
+	_, err = client.FilterControllers(t.Context(), &apiparams.ListControllersRequest{Status: "pending"})
+	c.Check(err, qt.ErrorMatches, `invalid status "pending".*`)
+}
+
 func TestListControllersOrdinaryUser(t *testing.T) {
 	c := qt.New(t)
 	s := jimmtest.SetupJimmWithControllers(c)
