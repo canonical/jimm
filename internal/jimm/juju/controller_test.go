@@ -124,7 +124,7 @@ func TestAddController(t *testing.T) {
 	}
 	err = j.Database.GetController(ctx, &ctl2)
 	c.Assert(err, qt.IsNil)
-	c.Check(ctl2, qt.CmpEquals(cmpopts.EquateEmpty(), cmpopts.IgnoreTypes(dbmodel.CloudRegion{})), ctl1)
+	c.Check(ctl2, qt.CmpEquals(cmpopts.EquateEmpty(), cmpopts.IgnoreTypes(dbmodel.CloudRegion{}), sortPriorities), ctl1)
 
 	ctl3 := dbmodel.Controller{
 		Name:          "test-controller-2",
@@ -138,8 +138,14 @@ func TestAddController(t *testing.T) {
 	}
 	err = j.Database.GetController(ctx, &ctl4)
 	c.Assert(err, qt.IsNil)
-	c.Check(ctl4, qt.CmpEquals(cmpopts.EquateEmpty(), cmpopts.IgnoreTypes(dbmodel.CloudRegion{})), ctl3)
+	c.Check(ctl4, qt.CmpEquals(cmpopts.EquateEmpty(), cmpopts.IgnoreTypes(dbmodel.CloudRegion{}), sortPriorities), ctl3)
 }
+
+// sortPriorities compares cloud region priorities in ID order, as the
+// database does not return them in a fixed order.
+var sortPriorities = cmpopts.SortSlices(func(a, b dbmodel.CloudRegionControllerPriority) bool {
+	return a.ID < b.ID
+})
 
 func TestAddControllerWithCloudWithoutRegions(t *testing.T) {
 	c := qt.New(t)

@@ -10,7 +10,6 @@ import (
 
 	jujuparams "github.com/juju/juju/rpc/params"
 	"github.com/juju/names/v6"
-	"gorm.io/gorm"
 
 	apiparams "github.com/canonical/jimm/v3/pkg/api/params"
 )
@@ -165,7 +164,10 @@ const (
 // a controller should be chosen when deploying to a particular
 // cloud-region.
 type CloudRegionControllerPriority struct {
-	gorm.Model
+	// Note that we do not use gorm.Model to avoid the use of soft-deletes.
+	ID        uint `gorm:"primarykey"`
+	CreatedAt time.Time
+	UpdatedAt time.Time
 
 	// CloudRegion is the cloud-region this pertains to.
 	CloudRegionID uint
