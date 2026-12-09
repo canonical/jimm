@@ -12,6 +12,7 @@ import (
 	"github.com/canonical/jimm/v3/internal/errors"
 	"github.com/canonical/jimm/v3/internal/jimm/juju"
 	"github.com/canonical/jimm/v3/internal/openfga"
+	apiparams "github.com/canonical/jimm/v3/pkg/api/params"
 )
 
 // ControllerService is an implementation of the jujuapi.ControllerService interface.
@@ -23,6 +24,7 @@ type ControllerService struct {
 	ControllerInfo_                    func(ctx context.Context, user *openfga.User, name string) (*dbmodel.Controller, error)
 	ControllerModelCount_              func(ctx context.Context, ctl dbmodel.Controller) (int, error)
 	EarliestControllerVersion_         func(ctx context.Context) (semversion.Number, error)
+	FilterControllers_                 func(ctx context.Context, user *openfga.User, args juju.ListControllersArgs) ([]apiparams.ControllerInfo, error)
 	ListControllerBootstraps_          func(ctx context.Context) ([]dbmodel.ControllerBootstrap, error)
 	ListControllers_                   func(ctx context.Context, user *openfga.User) ([]dbmodel.Controller, error)
 	RemoveController_                  func(ctx context.Context, user *openfga.User, controllerName string, force bool) error
@@ -77,6 +79,13 @@ func (j *ControllerService) EarliestControllerVersion(ctx context.Context) (semv
 		return semversion.Number{}, errors.New("not implemented")
 	}
 	return j.EarliestControllerVersion_(ctx)
+}
+
+func (j *ControllerService) FilterControllers(ctx context.Context, user *openfga.User, args juju.ListControllersArgs) ([]apiparams.ControllerInfo, error) {
+	if j.FilterControllers_ == nil {
+		return nil, errors.New("not implemented")
+	}
+	return j.FilterControllers_(ctx, user, args)
 }
 
 func (j *ControllerService) ListControllerBootstraps(ctx context.Context) ([]dbmodel.ControllerBootstrap, error) {

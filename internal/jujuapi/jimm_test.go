@@ -159,6 +159,46 @@ func TestListControllers_AdminIncludesPendingBootstraps(t *testing.T) {
 	}})
 }
 
+func TestFilterControllers(t *testing.T) {
+	c := qt.New(t)
+
+	var got juju.ListControllersArgs
+	jimm := &jimmtest.JIMM{
+		JujuManager_: func() jujuapi.JujuManager {
+			return &mocks.JujuManager{
+				ControllerService: mocks.ControllerService{
+					FilterControllers_: func(ctx context.Context, user *openfga.User, args juju.ListControllersArgs) ([]apiparams.ControllerInfo, error) {
+						got = args
+						return []apiparams.ControllerInfo{{Name: "controller-1", Priority: 10}}, nil
+					},
+				},
+			}
+		},
+	}
+	root := newTestControllerRoot(jimm, "alice@canonical.com", false)
+
+	resp, err := root.FilterControllers(c.Context(), apiparams.ListControllersRequest{
+		CloudTag:    names.NewCloudTag("aws").String(),
+		CloudRegion: "eu-west-1",
+		Version:     "4.1",
+		Status:      "available",
+		OrderBy:     "name:asc",
+	})
+	c.Assert(err, qt.IsNil)
+	c.Check(got, qt.Equals, juju.ListControllersArgs{
+		Cloud:   "aws",
+		Region:  "eu-west-1",
+		Version: "4.1",
+		Status:  "available",
+		OrderBy: "name:asc",
+	})
+	c.Check(resp.Controllers, qt.DeepEquals, []apiparams.ControllerInfo{{Name: "controller-1", Priority: 10}})
+
+	_, err = root.FilterControllers(c.Context(), apiparams.ListControllersRequest{CloudTag: "aws"})
+	c.Check(err, qt.ErrorMatches, `invalid cloud tag "aws"`)
+	c.Check(errors.ErrorCode(err), qt.Equals, errors.CodeBadRequest)
+}
+
 func TestShowController(t *testing.T) {
 	c := qt.New(t)
 

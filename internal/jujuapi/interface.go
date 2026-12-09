@@ -226,6 +226,7 @@ type JujuManager interface {
 	ControllerInfo(ctx context.Context, user *openfga.User, name string) (*dbmodel.Controller, error)
 	ControllerModelCount(ctx context.Context, ctl dbmodel.Controller) (int, error)
 	EarliestControllerVersion(ctx context.Context) (semversion.Number, error)
+	FilterControllers(ctx context.Context, user *openfga.User, args juju.ListControllersArgs) ([]params.ControllerInfo, error)
 	ListControllerBootstraps(ctx context.Context) ([]dbmodel.ControllerBootstrap, error)
 	ListControllers(ctx context.Context, user *openfga.User) ([]dbmodel.Controller, error)
 	RemoveController(ctx context.Context, user *openfga.User, controllerName string, force bool) error
