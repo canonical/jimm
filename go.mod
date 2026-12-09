@@ -23,7 +23,7 @@ require (
 	github.com/canonical/ofga v0.19.1
 	github.com/canonical/rebac-admin-ui-handlers v0.2.1
 	github.com/coreos/go-oidc/v3 v3.21.0
-	github.com/dustinkirkland/golang-petname v0.0.0-20240428194347-eebcea082ee0
+	github.com/dustinkirkland/golang-petname v0.0.0-20260215035315-f0c533e9ce9b
 	github.com/frankban/quicktest v1.14.6
 	github.com/gliderlabs/ssh v0.3.8
 	github.com/go-chi/chi/v5 v5.3.2
