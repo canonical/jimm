@@ -211,7 +211,7 @@ func (d *Database) FilterControllers(ctx context.Context, filter ControllerFilte
 
 	if filter.Cloud != "" {
 		db = db.
-			Joins("JOIN cloud_region_controller_priorities AS crp ON crp.controller_id = controllers.id AND crp.deleted_at IS NULL").
+			Joins("JOIN cloud_region_controller_priorities AS crp ON crp.controller_id = controllers.id").
 			Joins("JOIN cloud_regions AS cr ON cr.id = crp.cloud_region_id").
 			Where("cr.cloud_name = ? AND cr.name = ?", filter.Cloud, filter.Region)
 	}
