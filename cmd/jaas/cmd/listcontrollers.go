@@ -19,26 +19,10 @@ import (
 
 const (
 	listControllersCommandDoc = `
-Displays controller information for all controllers known to JIMM.
+Displays controller information for the controllers known to JIMM that you
+can add models to. JAAS admins can add models to every controller.
 
 For JAAS admins, this will also display controllers that are in the process of being bootstrapped.
-
-The --cloud, --version, --status and --order-by flags filter and order the
-controllers. They need a JIMM that supports controller filtering.
-
---cloud selects the controllers that serve a cloud region, given as
-cloud/region. Each controller's priority for that region is shown.
-
---version selects a major ("4") or major.minor ("4.1") agent version.
-
---status is available, deprecated, unavailable or bootstrapping. Only JAAS
-admins see bootstrapping controllers.
-
---order-by is a comma-separated list of key:direction pairs. The keys are
-version, priority, created_at and name, and the directions are asc and desc.
-priority needs --cloud. With a filter and no --order-by, the order is
-version:desc,priority:desc,created_at:desc,name:asc, without priority when
---cloud is not set.
 `
 	listControllersCommandExample = `
     juju controllers
@@ -90,10 +74,10 @@ func (c *listControllersCommand) SetFlags(f *gnuflag.FlagSet) {
 		"yaml": cmd.FormatYaml,
 		"json": cmd.FormatJson,
 	})
-	f.StringVar(&c.cloud, "cloud", "", "only list controllers serving this cloud region, as cloud/region")
-	f.StringVar(&c.version, "version", "", `only list controllers with this major ("4") or major.minor ("4.1") version`)
-	f.StringVar(&c.status, "status", "", "only list controllers with this status: available, deprecated, unavailable or bootstrapping")
-	f.StringVar(&c.orderBy, "order-by", "", "order the controllers by comma-separated key:direction pairs")
+	f.StringVar(&c.cloud, "cloud", "", "only list controllers serving this cloud region, given as cloud/region, and show each controller's priority for it")
+	f.StringVar(&c.version, "version", "", `only list controllers with this major ("4") or major.minor ("4.1") agent version`)
+	f.StringVar(&c.status, "status", "", "only list controllers with this status: available, deprecated, unavailable or bootstrapping (JAAS admins only)")
+	f.StringVar(&c.orderBy, "order-by", "", "order the controllers by comma-separated key:direction pairs. Keys are version, priority (needs --cloud), created_at and name, and directions are asc and desc. When another flag is set, defaults to version:desc,priority:desc,created_at:desc,name:asc, without priority when --cloud is not set")
 }
 
 // Init implements Command.Init.

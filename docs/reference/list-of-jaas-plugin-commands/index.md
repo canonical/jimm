@@ -521,18 +521,26 @@ jaas controllers [options]
 | Flag | Default | Usage |
 | --- | --- | --- |
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
+| `--cloud` |  | only list controllers serving this cloud region, given as cloud/region, and show each controller's priority for it |
 | `--format` | yaml | Specify output format (json&#x7c;yaml) |
 | `-o`, `--output` |  | Specify an output file |
+| `--order-by` |  | order the controllers by comma-separated key:direction pairs. Keys are version, priority (needs --cloud), created_at and name, and directions are asc and desc. When another flag is set, defaults to version:desc,priority:desc,created_at:desc,name:asc, without priority when --cloud is not set |
+| `--status` |  | only list controllers with this status: available, deprecated, unavailable or bootstrapping (JAAS admins only) |
+| `--version` |  | only list controllers with this major ("4") or major.minor ("4.1") agent version |
 
 ## Examples
 
     juju controllers
     juju controllers --format json
+    juju jaas controllers --cloud aws/eu-west-1 --version 4 --status available
+    juju jaas controllers --order-by created_at:desc,name:asc
+    juju jaas add-model mymodel aws/eu-west-1 --target-controller "$(juju jaas controllers --cloud aws/eu-west-1 --status available --format json | jq -r '.[0].name')"
 
 
 ## Details
 
-Displays controller information for all controllers known to JIMM.
+Displays controller information for the controllers known to JIMM that you
+can add models to. JAAS admins can add models to every controller.
 
 For JAAS admins, this will also display controllers that are in the process of being bootstrapped.
 
@@ -857,18 +865,26 @@ jaas controllers [options]
 | Flag | Default | Usage |
 | --- | --- | --- |
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
+| `--cloud` |  | only list controllers serving this cloud region, given as cloud/region, and show each controller's priority for it |
 | `--format` | yaml | Specify output format (json&#x7c;yaml) |
 | `-o`, `--output` |  | Specify an output file |
+| `--order-by` |  | order the controllers by comma-separated key:direction pairs. Keys are version, priority (needs --cloud), created_at and name, and directions are asc and desc. When another flag is set, defaults to version:desc,priority:desc,created_at:desc,name:asc, without priority when --cloud is not set |
+| `--status` |  | only list controllers with this status: available, deprecated, unavailable or bootstrapping (JAAS admins only) |
+| `--version` |  | only list controllers with this major ("4") or major.minor ("4.1") agent version |
 
 ## Examples
 
     juju controllers
     juju controllers --format json
+    juju jaas controllers --cloud aws/eu-west-1 --version 4 --status available
+    juju jaas controllers --order-by created_at:desc,name:asc
+    juju jaas add-model mymodel aws/eu-west-1 --target-controller "$(juju jaas controllers --cloud aws/eu-west-1 --status available --format json | jq -r '.[0].name')"
 
 
 ## Details
 
-Displays controller information for all controllers known to JIMM.
+Displays controller information for the controllers known to JIMM that you
+can add models to. JAAS admins can add models to every controller.
 
 For JAAS admins, this will also display controllers that are in the process of being bootstrapped.
 
