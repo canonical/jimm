@@ -58,7 +58,7 @@ Users are organised through roles and groups, and permissions control their acce
 
 ## Deploying infrastructure and applications
 
-Models can be created and migrated across controllers, and user access to models and offers is controlled through JAAS. Application deployment and detailed model management happen through the [Juju CLI](https://documentation.ubuntu.com/juju/) or {external+tfjuju:ref}`Terraform Provider for Juju <home>`.
+Models can be created and migrated across controllers, and user access to models and offers is controlled through JAAS. Application deployment and detailed model management happen through the [Juju CLI](https://canonical.com/juju/docs/juju-cli/) or {external+tfjuju:ref}`Terraform Provider for Juju <home>`.
 
 - {ref}`Work with models <manage-models>`
 - {ref}`Manage offers <manage-offers>`
