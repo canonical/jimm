@@ -29,6 +29,7 @@ type JIMMAPI interface {
 	AddCloudToController(ctx context.Context, req *params.AddCloudToControllerRequest) error
 	AddController(ctx context.Context, req *params.AddControllerRequest) (params.ControllerInfo, error)
 	ListControllers(ctx context.Context) ([]params.ControllerInfo, error)
+	FilterControllers(ctx context.Context, req *params.ListControllersRequest) ([]params.ControllerInfo, error)
 	RemoveCloudFromController(ctx context.Context, req *params.RemoveCloudFromControllerRequest) error
 	RemoveController(ctx context.Context, req *params.RemoveControllerRequest) (params.ControllerInfo, error)
 	SetControllerDeprecated(ctx context.Context, req *params.SetControllerDeprecatedRequest) (params.ControllerInfo, error)
