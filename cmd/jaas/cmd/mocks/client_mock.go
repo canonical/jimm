@@ -431,6 +431,45 @@ func (c *MockJIMMAPICrossModelQueryCall) DoAndReturn(f func(context.Context, *pa
 	return c
 }
 
+// FilterControllers mocks base method.
+func (m *MockJIMMAPI) FilterControllers(ctx context.Context, req *params.ListControllersRequest) ([]params.ControllerInfo, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FilterControllers", ctx, req)
+	ret0, _ := ret[0].([]params.ControllerInfo)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FilterControllers indicates an expected call of FilterControllers.
+func (mr *MockJIMMAPIMockRecorder) FilterControllers(ctx, req any) *MockJIMMAPIFilterControllersCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FilterControllers", reflect.TypeOf((*MockJIMMAPI)(nil).FilterControllers), ctx, req)
+	return &MockJIMMAPIFilterControllersCall{Call: call}
+}
+
+// MockJIMMAPIFilterControllersCall wrap *gomock.Call
+type MockJIMMAPIFilterControllersCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockJIMMAPIFilterControllersCall) Return(arg0 []params.ControllerInfo, arg1 error) *MockJIMMAPIFilterControllersCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockJIMMAPIFilterControllersCall) Do(f func(context.Context, *params.ListControllersRequest) ([]params.ControllerInfo, error)) *MockJIMMAPIFilterControllersCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockJIMMAPIFilterControllersCall) DoAndReturn(f func(context.Context, *params.ListControllersRequest) ([]params.ControllerInfo, error)) *MockJIMMAPIFilterControllersCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // FindAuditEvents mocks base method.
 func (m *MockJIMMAPI) FindAuditEvents(ctx context.Context, req *params.FindAuditEventsRequest) (params.AuditEvents, error) {
 	m.ctrl.T.Helper()
