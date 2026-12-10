@@ -87,7 +87,7 @@ func TestShuffleCandidateControllers(t *testing.T) {
 		{
 			name: "single controller",
 			candidates: []candidateController{
-				{controller: dbmodel.Controller{Name: "ctrl-1"}, priority: 1},
+				{controller: dbmodel.Controller{Name: "ctrl-1"}, majorVersion: 3, priority: 1},
 			},
 			expected: []string{"ctrl-1"},
 		},
@@ -102,9 +102,9 @@ func TestShuffleCandidateControllers(t *testing.T) {
 				shuffle = rand.Shuffle
 			},
 			candidates: []candidateController{
-				{controller: dbmodel.Controller{Name: "low"}, priority: 1},
-				{controller: dbmodel.Controller{Name: "high"}, priority: 10},
-				{controller: dbmodel.Controller{Name: "medium"}, priority: 5},
+				{controller: dbmodel.Controller{Name: "low"}, majorVersion: 3, priority: 1},
+				{controller: dbmodel.Controller{Name: "high"}, majorVersion: 3, priority: 10},
+				{controller: dbmodel.Controller{Name: "medium"}, majorVersion: 3, priority: 5},
 			},
 			expected: []string{"high", "medium", "low"},
 		},
@@ -118,9 +118,9 @@ func TestShuffleCandidateControllers(t *testing.T) {
 				shuffle = rand.Shuffle
 			},
 			candidates: []candidateController{
-				{controller: dbmodel.Controller{Name: "ctrl-a"}, priority: 5},
-				{controller: dbmodel.Controller{Name: "ctrl-b"}, priority: 5},
-				{controller: dbmodel.Controller{Name: "ctrl-c"}, priority: 5},
+				{controller: dbmodel.Controller{Name: "ctrl-a"}, majorVersion: 3, priority: 5},
+				{controller: dbmodel.Controller{Name: "ctrl-b"}, majorVersion: 3, priority: 5},
+				{controller: dbmodel.Controller{Name: "ctrl-c"}, majorVersion: 3, priority: 5},
 			},
 			expected: []string{"ctrl-a", "ctrl-b", "ctrl-c"},
 		},
@@ -138,9 +138,9 @@ func TestShuffleCandidateControllers(t *testing.T) {
 				shuffle = rand.Shuffle
 			},
 			candidates: []candidateController{
-				{controller: dbmodel.Controller{Name: "ctrl-1"}, priority: 5},
-				{controller: dbmodel.Controller{Name: "ctrl-2"}, priority: 5},
-				{controller: dbmodel.Controller{Name: "ctrl-3"}, priority: 5},
+				{controller: dbmodel.Controller{Name: "ctrl-1"}, majorVersion: 3, priority: 5},
+				{controller: dbmodel.Controller{Name: "ctrl-2"}, majorVersion: 3, priority: 5},
+				{controller: dbmodel.Controller{Name: "ctrl-3"}, majorVersion: 3, priority: 5},
 			},
 			expected: []string{"ctrl-3", "ctrl-2", "ctrl-1"},
 		},
@@ -158,14 +158,31 @@ func TestShuffleCandidateControllers(t *testing.T) {
 				shuffle = rand.Shuffle
 			},
 			candidates: []candidateController{
-				{controller: dbmodel.Controller{Name: "high-1"}, priority: 10},
-				{controller: dbmodel.Controller{Name: "low-1"}, priority: 1},
-				{controller: dbmodel.Controller{Name: "high-2"}, priority: 10},
-				{controller: dbmodel.Controller{Name: "low-2"}, priority: 1},
+				{controller: dbmodel.Controller{Name: "high-1"}, majorVersion: 3, priority: 10},
+				{controller: dbmodel.Controller{Name: "low-1"}, majorVersion: 3, priority: 1},
+				{controller: dbmodel.Controller{Name: "high-2"}, majorVersion: 3, priority: 10},
+				{controller: dbmodel.Controller{Name: "low-2"}, majorVersion: 3, priority: 1},
 			},
 			// After reverse shuffle: low-2, high-2, low-1, high-1
 			// After stable sort by priority: high-2, high-1, low-2, low-1
 			expected: []string{"high-2", "high-1", "low-2", "low-1"},
+		},
+		{
+			name: "newer major version wins over higher priority",
+			candidates: []candidateController{
+				{controller: dbmodel.Controller{Name: "ctrl-36"}, majorVersion: 3, priority: 10},
+				{controller: dbmodel.Controller{Name: "ctrl-41"}, majorVersion: 4, priority: 1},
+			},
+			expected: []string{"ctrl-41", "ctrl-36"},
+		},
+		{
+			name: "unknown major version sorts last",
+			candidates: []candidateController{
+				{controller: dbmodel.Controller{Name: "unknown"}, majorVersion: unknownControllerMajorVersion, priority: 10},
+				{controller: dbmodel.Controller{Name: "ctrl-29"}, majorVersion: 2, priority: 1},
+				{controller: dbmodel.Controller{Name: "ctrl-36"}, majorVersion: 3, priority: 5},
+			},
+			expected: []string{"ctrl-36", "ctrl-29", "unknown"},
 		},
 	}
 
