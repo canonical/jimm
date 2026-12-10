@@ -12,7 +12,7 @@ jobs:
   run-tf-e2e-test:
     name: Run (${{ matrix.name }})
     timeout-minutes: 80
-    runs-on: [self-hosted-linux-amd64-jammy-large]
+    runs-on: [ubuntu-22.04]
     strategy:
       matrix:
         include:

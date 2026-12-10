@@ -102,6 +102,80 @@ controllers:
     access: add-model
 `[1:]
 
+	// A fleet with only 3.x controllers.
+	only36Env := `
+clouds:
+- name: test-cloud
+  type: test-provider
+  regions:
+  - name: test-region-1
+  users:
+  - user: alice@canonical.com
+    access: add-model
+cloud-credentials:
+- name: test-credential-1
+  owner: alice@canonical.com
+  cloud: test-cloud
+  auth-type: empty
+controllers:
+- name: controller-36
+  uuid: 00000000-0000-0000-0000-000000000036
+  cloud: test-cloud
+  region: test-region-1
+  agent-version: "3.6.1"
+  cloud-regions:
+  - cloud: test-cloud
+    region: test-region-1
+    priority: 10
+  users:
+  - user: alice@canonical.com
+    access: add-model
+`[1:]
+
+	// A fleet where the 4.1 controller has a lower region priority than the
+	// 3.6 controller, so that a 4.x client only lands on 4.1 if the controller
+	// major version takes precedence over the region priority.
+	priorityReversedFleetEnv := `
+clouds:
+- name: test-cloud
+  type: test-provider
+  regions:
+  - name: test-region-1
+  users:
+  - user: alice@canonical.com
+    access: add-model
+cloud-credentials:
+- name: test-credential-1
+  owner: alice@canonical.com
+  cloud: test-cloud
+  auth-type: empty
+controllers:
+- name: controller-41
+  uuid: 00000000-0000-0000-0000-000000000041
+  cloud: test-cloud
+  region: test-region-1
+  agent-version: "4.1.0"
+  cloud-regions:
+  - cloud: test-cloud
+    region: test-region-1
+    priority: 1
+  users:
+  - user: alice@canonical.com
+    access: add-model
+- name: controller-36
+  uuid: 00000000-0000-0000-0000-000000000036
+  cloud: test-cloud
+  region: test-region-1
+  agent-version: "3.6.1"
+  cloud-regions:
+  - cloud: test-cloud
+    region: test-region-1
+    priority: 10
+  users:
+  - user: alice@canonical.com
+    access: add-model
+`[1:]
+
 	const modelUUID = "00000001-0000-0000-0000-000000000001"
 	createModelMock := createModel(`uuid: 00000001-0000-0000-0000-000000000001
 status:
@@ -133,6 +207,21 @@ users:
 		maxMajor:         0,
 		expectController: "controller-40",
 	}, {
+		name:             "4.x client prefers the newer controller despite lower region priority",
+		env:              priorityReversedFleetEnv,
+		maxMajor:         4,
+		expectController: "controller-41",
+	}, {
+		name:             "3.6 client never lands on the 4.x controller",
+		env:              priorityReversedFleetEnv,
+		maxMajor:         3,
+		expectController: "controller-36",
+	}, {
+		name:             "4.x client falls back to 3.x controllers",
+		env:              only36Env,
+		maxMajor:         4,
+		expectController: "controller-36",
+	}, {
 		name:        "constrained client with no compatible controller fails",
 		env:         only40Env,
 		maxMajor:    3,
@@ -143,6 +232,12 @@ users:
 		maxMajor:       3,
 		controllerName: "controller-40",
 		expectError:    `controller "controller-40" \(version "4.0.2"\) is not compatible with your Juju client; please upgrade your client to use this controller`,
+	}, {
+		name:             "explicit target controller is honoured regardless of priority",
+		env:              priorityReversedFleetEnv,
+		maxMajor:         4,
+		controllerName:   "controller-36",
+		expectController: "controller-36",
 	}}
 
 	for _, test := range tests {

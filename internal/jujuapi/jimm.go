@@ -38,6 +38,7 @@ func init() {
 		importModelMethod := rpc.Method(r.ImportModel)
 		recoverModelCredentialMethod := rpc.Method(r.RecoverModelCredential)
 		listControllersMethod := rpc.Method(r.ListControllers)
+		filterControllersMethod := rpc.Method(r.FilterControllers)
 		removeControllerMethod := rpc.Method(r.RemoveController)
 		revokeAuditLogAccessMethod := rpc.Method(r.RevokeAuditLogAccess)
 		setControllerDeprecatedMethod := rpc.Method(r.SetControllerDeprecated)
@@ -83,68 +84,74 @@ func init() {
 		showControllerMethod := rpc.Method(r.ShowController)
 		supportedVersionMethd := rpc.Method(r.SupportedJujuVersions)
 
-		// JIMM Generic RPC
-		r.AddMethod("JIMM", 4, "AddCloudToController", addCloudToControllerMethod)
-		r.AddMethod("JIMM", 4, "AddController", addControllerMethod)
-		r.AddMethod("JIMM", 4, "AddModelToController", addModelToControllerMethod)
-		r.AddMethod("JIMM", 4, "DisableControllerUUIDMasking", disableControllerUUIDMaskingMethod)
-		r.AddMethod("JIMM", 4, "FindAuditEvents", findAuditEventsMethod)
-		r.AddMethod("JIMM", 4, "FullModelStatus", fullModelStatusMethod)
-		r.AddMethod("JIMM", 4, "GrantAuditLogAccess", grantAuditLogAccessMethod)
-		r.AddMethod("JIMM", 4, "ImportModel", importModelMethod)
-		r.AddMethod("JIMM", 4, "RecoverModelCredential", recoverModelCredentialMethod)
+		// Version 5 is identical to version 4 except for ListControllers,
+		// which takes a request to filter and order the controllers.
 		r.AddMethod("JIMM", 4, "ListControllers", listControllersMethod)
-		r.AddMethod("JIMM", 4, "ListModels", listModelsMethod)
-		r.AddMethod("JIMM", 4, "ListUserClouds", listUserCloudsMethod)
-		r.AddMethod("JIMM", 4, "MigrateModel", migrateModel)
-		r.AddMethod("JIMM", 4, "ModelControllerInfo", modelControllerInfoMethod)
-		r.AddMethod("JIMM", 4, "PurgeLogs", purgeLogsMethod)
-		r.AddMethod("JIMM", 4, "RemoveCloudFromController", removeCloudFromControllerMethod)
-		r.AddMethod("JIMM", 4, "RemoveController", removeControllerMethod)
-		r.AddMethod("JIMM", 4, "RevokeAuditLogAccess", revokeAuditLogAccessMethod)
-		r.AddMethod("JIMM", 4, "SetControllerDeprecated", setControllerDeprecatedMethod)
-		r.AddMethod("JIMM", 4, "ShowController", showControllerMethod)
-		r.AddMethod("JIMM", 4, "UpdateMigratedModel", updateMigratedModelMethod)
+		r.AddMethod("JIMM", 5, "ListControllers", filterControllersMethod)
 
-		// JIMM ReBAC RPC
-		r.AddMethod("JIMM", 4, "AddGroup", addGroupMethod)
-		r.AddMethod("JIMM", 4, "AddRelation", addRelationMethod)
-		r.AddMethod("JIMM", 4, "AddRole", addRoleMethod)
-		r.AddMethod("JIMM", 4, "CheckRelation", checkRelationMethod)
-		r.AddMethod("JIMM", 4, "CheckRelations", checkRelationsMethod)
-		r.AddMethod("JIMM", 4, "GetGroup", getGroupMethod)
-		r.AddMethod("JIMM", 4, "GetRole", getRoleMethod)
-		r.AddMethod("JIMM", 4, "ListGroups", listGroupsMethod)
-		r.AddMethod("JIMM", 4, "ListRelationshipTuples", listRelationshipTuplesMethod)
-		r.AddMethod("JIMM", 4, "ListRoles", listRolesMethod)
-		r.AddMethod("JIMM", 4, "RemoveGroup", removeGroupMethod)
-		r.AddMethod("JIMM", 4, "RemoveRelation", removeRelationMethod)
-		r.AddMethod("JIMM", 4, "RemoveRole", removeRoleMethod)
-		r.AddMethod("JIMM", 4, "RenameGroup", renameGroupMethod)
-		r.AddMethod("JIMM", 4, "RenameRole", renameRoleMethod)
-		// JIMM Cross-model queries
-		r.AddMethod("JIMM", 4, "CrossModelQuery", crossModelQueryMethod)
-		r.AddMethod("JIMM", 4, "Version", version)
-		// JIMM Model Migrations
-		r.AddMethod("JIMM", 4, "ListMigrationTargets", listMigrationTargetsMethod)
-		r.AddMethod("JIMM", 4, "PrepareModelMigration", prepareModelMigration)
-		// JIMM Bootstrap
-		r.AddMethod("JIMM", 4, "BootstrapInfo", getBootstrapInfo)
-		r.AddMethod("JIMM", 4, "StartBootstrap", startBootstrap)
-		r.AddMethod("JIMM", 4, "StartDestroyController", startDestroyController)
-		r.AddMethod("JIMM", 4, "StopBootstrap", stopBootstrap)
-		// JIMM Upgrades
-		r.AddMethod("JIMM", 4, "UpgradeController", upgradeControllerMethod)
-		r.AddMethod("JIMM", 4, "UpgradeTo", upgradeToMethod)
-		// Versions
-		r.AddMethod("JIMM", 4, "SupportedJujuVersions", supportedVersionMethd)
-		// JIMM Controller Profiles
-		r.AddMethod("JIMM", 4, "GetControllerProfile", getControllerProfile)
-		r.AddMethod("JIMM", 4, "ListControllerProfiles", listControllerProfiles)
-		r.AddMethod("JIMM", 4, "RemoveControllerProfile", removeControllerProfile)
-		r.AddMethod("JIMM", 4, "SaveControllerProfile", saveControllerProfile)
+		for _, v := range []int{4, 5} {
+			// JIMM Generic RPC
+			r.AddMethod("JIMM", v, "AddCloudToController", addCloudToControllerMethod)
+			r.AddMethod("JIMM", v, "AddController", addControllerMethod)
+			r.AddMethod("JIMM", v, "AddModelToController", addModelToControllerMethod)
+			r.AddMethod("JIMM", v, "DisableControllerUUIDMasking", disableControllerUUIDMaskingMethod)
+			r.AddMethod("JIMM", v, "FindAuditEvents", findAuditEventsMethod)
+			r.AddMethod("JIMM", v, "FullModelStatus", fullModelStatusMethod)
+			r.AddMethod("JIMM", v, "GrantAuditLogAccess", grantAuditLogAccessMethod)
+			r.AddMethod("JIMM", v, "ImportModel", importModelMethod)
+			r.AddMethod("JIMM", v, "RecoverModelCredential", recoverModelCredentialMethod)
+			r.AddMethod("JIMM", v, "ListModels", listModelsMethod)
+			r.AddMethod("JIMM", v, "ListUserClouds", listUserCloudsMethod)
+			r.AddMethod("JIMM", v, "MigrateModel", migrateModel)
+			r.AddMethod("JIMM", v, "ModelControllerInfo", modelControllerInfoMethod)
+			r.AddMethod("JIMM", v, "PurgeLogs", purgeLogsMethod)
+			r.AddMethod("JIMM", v, "RemoveCloudFromController", removeCloudFromControllerMethod)
+			r.AddMethod("JIMM", v, "RemoveController", removeControllerMethod)
+			r.AddMethod("JIMM", v, "RevokeAuditLogAccess", revokeAuditLogAccessMethod)
+			r.AddMethod("JIMM", v, "SetControllerDeprecated", setControllerDeprecatedMethod)
+			r.AddMethod("JIMM", v, "ShowController", showControllerMethod)
+			r.AddMethod("JIMM", v, "UpdateMigratedModel", updateMigratedModelMethod)
 
-		return []int{4}
+			// JIMM ReBAC RPC
+			r.AddMethod("JIMM", v, "AddGroup", addGroupMethod)
+			r.AddMethod("JIMM", v, "AddRelation", addRelationMethod)
+			r.AddMethod("JIMM", v, "AddRole", addRoleMethod)
+			r.AddMethod("JIMM", v, "CheckRelation", checkRelationMethod)
+			r.AddMethod("JIMM", v, "CheckRelations", checkRelationsMethod)
+			r.AddMethod("JIMM", v, "GetGroup", getGroupMethod)
+			r.AddMethod("JIMM", v, "GetRole", getRoleMethod)
+			r.AddMethod("JIMM", v, "ListGroups", listGroupsMethod)
+			r.AddMethod("JIMM", v, "ListRelationshipTuples", listRelationshipTuplesMethod)
+			r.AddMethod("JIMM", v, "ListRoles", listRolesMethod)
+			r.AddMethod("JIMM", v, "RemoveGroup", removeGroupMethod)
+			r.AddMethod("JIMM", v, "RemoveRelation", removeRelationMethod)
+			r.AddMethod("JIMM", v, "RemoveRole", removeRoleMethod)
+			r.AddMethod("JIMM", v, "RenameGroup", renameGroupMethod)
+			r.AddMethod("JIMM", v, "RenameRole", renameRoleMethod)
+			// JIMM Cross-model queries
+			r.AddMethod("JIMM", v, "CrossModelQuery", crossModelQueryMethod)
+			r.AddMethod("JIMM", v, "Version", version)
+			// JIMM Model Migrations
+			r.AddMethod("JIMM", v, "ListMigrationTargets", listMigrationTargetsMethod)
+			r.AddMethod("JIMM", v, "PrepareModelMigration", prepareModelMigration)
+			// JIMM Bootstrap
+			r.AddMethod("JIMM", v, "BootstrapInfo", getBootstrapInfo)
+			r.AddMethod("JIMM", v, "StartBootstrap", startBootstrap)
+			r.AddMethod("JIMM", v, "StartDestroyController", startDestroyController)
+			r.AddMethod("JIMM", v, "StopBootstrap", stopBootstrap)
+			// JIMM Upgrades
+			r.AddMethod("JIMM", v, "UpgradeController", upgradeControllerMethod)
+			r.AddMethod("JIMM", v, "UpgradeTo", upgradeToMethod)
+			// Versions
+			r.AddMethod("JIMM", v, "SupportedJujuVersions", supportedVersionMethd)
+			// JIMM Controller Profiles
+			r.AddMethod("JIMM", v, "GetControllerProfile", getControllerProfile)
+			r.AddMethod("JIMM", v, "ListControllerProfiles", listControllerProfiles)
+			r.AddMethod("JIMM", v, "RemoveControllerProfile", removeControllerProfile)
+			r.AddMethod("JIMM", v, "SaveControllerProfile", saveControllerProfile)
+		}
+
+		return []int{4, 5}
 	}
 }
 
@@ -311,6 +318,32 @@ func (r *controllerRoot) ListControllers(ctx context.Context) (apiparams.ListCon
 	return apiparams.ListControllersResponse{
 		Controllers: controllersInfo,
 	}, nil
+}
+
+// FilterControllers returns the controllers the user has can_addmodel
+// access to that match the request, in the requested order. It is
+// ListControllers on version 5 of the JIMM facade.
+func (r *controllerRoot) FilterControllers(ctx context.Context, req apiparams.ListControllersRequest) (apiparams.ListControllersResponse, error) {
+	var cloud string
+	if req.CloudTag != "" {
+		tag, err := names.ParseCloudTag(req.CloudTag)
+		if err != nil {
+			return apiparams.ListControllersResponse{}, errors.Codef(errors.CodeBadRequest, "invalid cloud tag %q", req.CloudTag)
+		}
+		cloud = tag.Id()
+	}
+
+	controllers, err := r.jimm.JujuManager().FilterControllers(ctx, r.user, juju.ListControllersArgs{
+		Cloud:   cloud,
+		Region:  req.CloudRegion,
+		Version: req.Version,
+		Status:  req.Status,
+		OrderBy: req.OrderBy,
+	})
+	if err != nil {
+		return apiparams.ListControllersResponse{}, err
+	}
+	return apiparams.ListControllersResponse{Controllers: controllers}, nil
 }
 
 // RemoveController removes a controller.

@@ -11,7 +11,7 @@ var SupportedFacadeVersions = map[string][]int{
 	"ApplicationOffers":   []int{5, 6},
 	"Cloud":               []int{7, 8},
 	"Controller":          []int{12, 14, 15},
-	"JIMM":                []int{4},
+	"JIMM":                []int{4, 5},
 	"MigrationTarget":     []int{6, 8},
 	"ModelConfig":         []int{3, 4},
 	"ModelManager":        []int{10, 11},

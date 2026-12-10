@@ -23,21 +23,46 @@ import (
 	"github.com/canonical/jimm/v3/internal/openfga"
 )
 
+// unknownControllerMajorVersion is the major version recorded for a controller
+// whose agent version is unknown or unparseable. It sorts after every known
+// major version.
+const unknownControllerMajorVersion = -1
+
+// controllerMajorVersion returns the major version of the controller's agent
+// version, or unknownControllerMajorVersion if it is empty or unparseable.
+func controllerMajorVersion(c *dbmodel.Controller) int {
+	v, err := version.Parse(c.AgentVersion)
+	if err != nil {
+		return unknownControllerMajorVersion
+	}
+	return v.Major
+}
+
 type candidateController struct {
 	// controller is a candidate controller for the new model.
 	controller dbmodel.Controller
+	// majorVersion is the major version of the controller's agent version,
+	// or unknownControllerMajorVersion if it is unknown.
+	majorVersion int
 	// priority decides an ordering for controller selection
 	// based on the cloud-region.
 	priority uint
 }
 
-// shuffleCandidateControllers shuffles the candidate controllers slice
-// based on their priority (higher priority first).
+// shuffleCandidateControllers shuffles the candidate controllers, then orders
+// them by controller major version (highest first) and, within the same major
+// version, by their cloud-region priority (highest first). The shuffle keeps
+// the load spread among equivalent controllers, while the ordering ensures a
+// client lands on the newest controller it can operate, regardless of the
+// region priority. Controllers with an unknown major version sort last.
 func shuffleCandidateControllers(controllers []candidateController) {
 	shuffle(len(controllers), func(i, j int) {
 		controllers[i], controllers[j] = controllers[j], controllers[i]
 	})
 	sort.SliceStable(controllers, func(i, j int) bool {
+		if controllers[i].majorVersion != controllers[j].majorVersion {
+			return controllers[i].majorVersion > controllers[j].majorVersion
+		}
 		return controllers[i].priority > controllers[j].priority
 	})
 }
@@ -212,8 +237,9 @@ func (b *modelBuilder) WithController(controllerName string) *modelBuilder {
 		return b
 	}
 	b.candidates = append(b.candidates, candidateController{
-		controller: targetController,
-		priority:   0, // priority is unknown until we select the cloud-region
+		controller:   targetController,
+		majorVersion: controllerMajorVersion(&targetController),
+		priority:     0, // priority is unknown until we select the cloud-region
 	})
 	return b
 }
@@ -246,8 +272,9 @@ func (b *modelBuilder) WithAnyController() *modelBuilder {
 			return nil
 		}
 		candidateControllers = append(candidateControllers, candidateController{
-			controller: *c,
-			priority:   0, // priority is unknown until we select the cloud-region
+			controller:   *c,
+			majorVersion: controllerMajorVersion(c),
+			priority:     0, // priority is unknown until we select the cloud-region
 		})
 		return nil
 	})
@@ -399,8 +426,9 @@ func (b *modelBuilder) WithCloudRegion(region string) *modelBuilder {
 			return crp.ControllerID == candidate.controller.ID
 		}); i != -1 {
 			candidateControllers = append(candidateControllers, candidateController{
-				controller: candidate.controller,
-				priority:   cloudRegion.Controllers[i].Priority,
+				controller:   candidate.controller,
+				majorVersion: candidate.majorVersion,
+				priority:     cloudRegion.Controllers[i].Priority,
 			})
 		}
 	}
@@ -547,7 +575,7 @@ func (b *modelBuilder) selectController() error {
 		return fmt.Errorf("unsupported cloud region %s/%s - confirm access to the cloud/controller", b.cloud.Name, b.cloudRegion)
 	}
 
-	// shuffle controllers according to their priority
+	// shuffle controllers, then order them by major version and priority
 	shuffleCandidateControllers(b.candidates)
 
 	b.controller = &b.candidates[0].controller

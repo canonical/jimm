@@ -84,6 +84,15 @@ func (c *Client) ListControllers(ctx context.Context) ([]params.ControllerInfo, 
 	return resp.Controllers, err
 }
 
+// FilterControllers returns the controllers that match the request, in the
+// requested order. It needs version 5 of the JIMM facade, and returns an
+// error against a JIMM that does not support it.
+func (c *Client) FilterControllers(ctx context.Context, req *params.ListControllersRequest) ([]params.ControllerInfo, error) {
+	var resp params.ListControllersResponse
+	err := c.caller.APICall(ctx, "JIMM", 5, "", "ListControllers", req, &resp)
+	return resp.Controllers, err
+}
+
 // RemoveCloudFromController removes the specified cloud from a specific controller.
 func (c *Client) RemoveCloudFromController(ctx context.Context, req *params.RemoveCloudFromControllerRequest) error {
 	return c.caller.APICall(ctx, "JIMM", 4, "", "RemoveCloudFromController", req, nil)
