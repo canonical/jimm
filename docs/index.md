@@ -30,7 +30,7 @@ If you are a site reliability engineer looking to take Juju to the enterprise le
 - **Learn more about JAAS:** {ref}`Get started with JAAS <tutorial>` • {ref}`Architecture <jaas-architecture>` • {ref}`Security <jaas-security-overview>`
 - **Set up JAAS:** {ref}`Deploy JIMM <tutorial>` • {ref}`Add a Juju controller <add-a-juju-controller>`
 - **Handle authentication and authorization:** {ref}`Add a user <add-a-user>` • {ref}`Manage user access <control-user-access>`
-- **Deploy infrastructure and applications:** Use {external+juju:ref}`the juju CLI <juju-cli>` or {external+tfjuju:ref}`the Terraform Provider for Juju <home>`.
+- **Deploy infrastructure and applications:** Use [the Juju CLI](https://documentation.ubuntu.com/juju/) or {external+tfjuju:ref}`the Terraform Provider for Juju <home>`.
 
 ## How this documentation is organised
 
