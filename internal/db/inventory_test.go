@@ -1,0 +1,173 @@
+// Copyright 2026 Canonical.
+
+package db_test
+
+import (
+	"context"
+
+	qt "github.com/frankban/quicktest"
+	"github.com/google/uuid"
+	"github.com/juju/names/v6"
+
+	"github.com/canonical/jimm/v3/internal/db"
+	"github.com/canonical/jimm/v3/internal/dbmodel"
+	"github.com/canonical/jimm/v3/internal/errors"
+	"github.com/canonical/jimm/v3/internal/testutils/jimmtest"
+)
+
+const testMetadataEnv = `users:
+- username: bob@canonical.com
+clouds:
+- name: test-cloud
+  type: test-provider
+  regions:
+  - name: test-region
+cloud-credentials:
+- owner: bob@canonical.com
+  cloud: test-cloud
+  name: test-cred
+  auth-type: empty
+controllers:
+- name: test-controller
+  uuid: 00000001-0000-0000-0000-000000000001
+  cloud: test-cloud
+  region: test-region
+models:
+- name: test-model
+  owner: bob@canonical.com
+  uuid: 00000002-0000-0000-0000-000000000001
+  controller: test-controller
+  cloud: test-cloud
+  region: test-region
+  cloud-credential: test-cred
+`
+
+// initMetadataEnvironment migrates the database and populates it with
+// testMetadataEnv, returning the model and application targets for it.
+func (s *dbSuite) initMetadataEnvironment(c *qt.C) (db.ModelTarget, db.ApplicationTarget) {
+	c.Helper()
+	ctx := context.Background()
+	c.Assert(s.Database.Migrate(ctx), qt.IsNil)
+
+	env := jimmtest.ParseEnvironment(c, testMetadataEnv)
+	env.PopulateDB(c, s.Database)
+
+	model := env.Model("bob@canonical.com", "test-model").DBObject(c, s.Database)
+	modelUUID, err := uuid.Parse(model.UUID.String)
+	c.Assert(err, qt.IsNil)
+	return db.ModelTarget{UUID: modelUUID},
+		db.ApplicationTarget{Model: db.ModelTarget{UUID: modelUUID}, Application: names.NewApplicationTag("my-app")}
+}
+
+func (s *dbSuite) TestMetadataRoundTrip(c *qt.C) {
+	ctx := context.Background()
+	model, app := s.initMetadataEnvironment(c)
+
+	// Model: Owner is an email string. Application: SLA is a number in [0, 100].
+	c.Assert(s.Database.SetModelMetadata(ctx, model, "Owner", "owner@canonical.com"), qt.IsNil)
+	c.Assert(s.Database.SetApplicationMetadata(ctx, app, "SLA", 99.5), qt.IsNil)
+
+	owner, err := s.Database.ListModelMetadata(ctx, model)
+	c.Assert(err, qt.IsNil)
+	c.Assert(owner, qt.HasLen, 1)
+	c.Check(owner[0].Field, qt.Equals, "Owner")
+	c.Check(owner[0].Value, qt.DeepEquals, dbmodel.JSON(`"owner@canonical.com"`))
+	c.Check(owner[0].EntityType, qt.Equals, dbmodel.EntityTypeModel)
+
+	sla, err := s.Database.ListApplicationMetadata(ctx, app)
+	c.Assert(err, qt.IsNil)
+	c.Assert(sla, qt.HasLen, 1)
+	c.Check(sla[0].Field, qt.Equals, "SLA")
+	c.Check(sla[0].Value, qt.DeepEquals, dbmodel.JSON(`99.5`))
+	c.Check(sla[0].EntityType, qt.Equals, dbmodel.EntityTypeApplication)
+
+	// Set replaces; remove deletes; removing again is NotFound.
+	c.Assert(s.Database.SetModelMetadata(ctx, model, "Owner", "team@canonical.com"), qt.IsNil)
+	owner, err = s.Database.ListModelMetadata(ctx, model)
+	c.Assert(err, qt.IsNil)
+	c.Assert(owner, qt.HasLen, 1)
+	c.Check(owner[0].Value, qt.DeepEquals, dbmodel.JSON(`"team@canonical.com"`))
+
+	c.Assert(s.Database.RemoveModelMetadata(ctx, model, "Owner"), qt.IsNil)
+	owner, err = s.Database.ListModelMetadata(ctx, model)
+	c.Assert(err, qt.IsNil)
+	c.Check(owner, qt.HasLen, 0)
+	c.Check(errors.ErrorCode(s.Database.RemoveModelMetadata(ctx, model, "Owner")), qt.Equals, errors.CodeNotFound)
+}
+
+func (s *dbSuite) TestMetadataValidation(c *qt.C) {
+	ctx := context.Background()
+	model, app := s.initMetadataEnvironment(c)
+
+	for _, test := range []struct {
+		name  string
+		set   func() error
+		valid bool
+	}{
+		{"valid email", func() error { return s.Database.SetModelMetadata(ctx, model, "Owner", "a@b.org") }, true},
+		{"invalid email", func() error { return s.Database.SetModelMetadata(ctx, model, "Owner", "not-an-email") }, false},
+		{"email with display name", func() error { return s.Database.SetModelMetadata(ctx, model, "Owner", "Bob <a@b.org>") }, false},
+		{"valid SLA", func() error { return s.Database.SetApplicationMetadata(ctx, app, "SLA", 100) }, true},
+		{"SLA out of range", func() error { return s.Database.SetApplicationMetadata(ctx, app, "SLA", 100.1) }, false},
+		{"SLA wrong type", func() error { return s.Database.SetApplicationMetadata(ctx, app, "SLA", "99") }, false},
+		{"unassigned field", func() error { return s.Database.SetModelMetadata(ctx, model, "SLA", 99) }, false},
+		{"field on wrong entity", func() error { return s.Database.SetApplicationMetadata(ctx, app, "Owner", "a@b.org") }, false},
+	} {
+		c.Check(test.set(), qt.Satisfies, func(err error) bool {
+			return (err == nil) == test.valid
+		}, qt.Commentf(test.name))
+	}
+	// Invalid writes must not have stored anything.
+	owner, err := s.Database.ListModelMetadata(ctx, model)
+	c.Assert(err, qt.IsNil)
+	c.Check(owner, qt.HasLen, 1)
+	sla, err := s.Database.ListApplicationMetadata(ctx, app)
+	c.Assert(err, qt.IsNil)
+	c.Check(sla, qt.HasLen, 1)
+}
+
+func (s *dbSuite) TestMetadataScopeIsolation(c *qt.C) {
+	ctx := context.Background()
+	model, app := s.initMetadataEnvironment(c)
+	otherApp := db.ApplicationTarget{Model: app.Model, Application: names.NewApplicationTag("other-app")}
+
+	c.Assert(s.Database.SetModelMetadata(ctx, model, "Owner", "owner@canonical.com"), qt.IsNil)
+	c.Assert(s.Database.SetApplicationMetadata(ctx, app, "SLA", 90), qt.IsNil)
+	c.Assert(s.Database.SetApplicationMetadata(ctx, otherApp, "SLA", 80), qt.IsNil)
+
+	// Model and application metadata are distinct even on the same model.
+	owner, err := s.Database.ListModelMetadata(ctx, model)
+	c.Assert(err, qt.IsNil)
+	c.Check(owner, qt.HasLen, 1)
+	sla, err := s.Database.ListApplicationMetadata(ctx, app)
+	c.Assert(err, qt.IsNil)
+	c.Check(sla, qt.HasLen, 1)
+	other, err := s.Database.ListApplicationMetadata(ctx, otherApp)
+	c.Assert(err, qt.IsNil)
+	c.Check(other, qt.HasLen, 1)
+
+	// Removing from one application leaves the other untouched.
+	c.Assert(s.Database.RemoveApplicationMetadata(ctx, app, "SLA"), qt.IsNil)
+	sla, err = s.Database.ListApplicationMetadata(ctx, app)
+	c.Assert(err, qt.IsNil)
+	c.Check(sla, qt.HasLen, 0)
+	other, err = s.Database.ListApplicationMetadata(ctx, otherApp)
+	c.Assert(err, qt.IsNil)
+	c.Check(other, qt.HasLen, 1)
+	owner, err = s.Database.ListModelMetadata(ctx, model)
+	c.Assert(err, qt.IsNil)
+	c.Check(owner, qt.HasLen, 1)
+}
+
+func (s *dbSuite) TestMetadataTargetGuards(c *qt.C) {
+	ctx := context.Background()
+	model, app := s.initMetadataEnvironment(c)
+
+	// Zero UUID and empty application are rejected before touching the database.
+	c.Check(errors.ErrorCode(s.Database.SetModelMetadata(ctx, db.ModelTarget{}, "Owner", "a@b.org")), qt.Equals, errors.CodeBadRequest)
+	c.Check(errors.ErrorCode(s.Database.SetApplicationMetadata(ctx, db.ApplicationTarget{Model: app.Model}, "SLA", 1)), qt.Equals, errors.CodeBadRequest)
+	// A well-formed but unknown model is NotFound.
+	c.Check(errors.ErrorCode(s.Database.SetModelMetadata(ctx, db.ModelTarget{UUID: uuid.New()}, "Owner", "a@b.org")), qt.Equals, errors.CodeNotFound)
+	// Unmigrated database.
+	c.Check(errors.ErrorCode((&db.Database{DB: s.Database.DB}).SetModelMetadata(ctx, model, "Owner", "a@b.org")), qt.Equals, errors.CodeUpgradeInProgress)
+}

@@ -14,6 +14,31 @@ JIMM enables management of multiple Juju controllers and their associated models
 - Migrate models between controllers
 - Manage service accounts and credentials
 
+## JSON Schema verification
+
+JIMM exposes a JSON Schema document describing the metadata fields available
+for each entity type. Because the document is a standard JSON Schema, clients
+can validate against it with any compatible library; the `verify` package is
+the Go implementation. `verify.Compile` enables format assertions, including
+email validation; `verify.Validate` preserves JSON value types without coercing
+strings to numbers.
+
+```go
+import (
+    "github.com/canonical/jimm-go-sdk/v4/verify"
+)
+
+// document is the schema fetched from JIMM for the entity type.
+schema, err := verify.Compile(document)
+if err != nil {
+    return err
+}
+return verify.Validate(schema, map[string]any{"Owner": "team@example.org"})
+```
+
+Import it as `github.com/canonical/jimm/v3/pkg/verify`. Inventory database methods
+compile their schema from the definition tables and use this same package.
+
 ## Installation
 
 To use the JIMM Go SDK in your Go project, run:
