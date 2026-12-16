@@ -1,0 +1,275 @@
+// Copyright 2026 Canonical.
+
+package db
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"sort"
+
+	"github.com/google/uuid"
+	"github.com/juju/names/v6"
+	"gorm.io/gorm/clause"
+
+	"github.com/canonical/jimm/v3/internal/dbmodel"
+	"github.com/canonical/jimm/v3/internal/errors"
+	"github.com/canonical/jimm/v3/internal/servermon"
+	"github.com/canonical/jimm/v3/pkg/verify"
+)
+
+// ModelTarget identifies a model for metadata operations.
+type ModelTarget struct {
+	UUID uuid.UUID
+}
+
+// ApplicationTarget identifies an application within its parent model.
+// The caller must check application existence against the controller.
+type ApplicationTarget struct {
+	Model       ModelTarget
+	Application names.ApplicationTag
+}
+
+// SetModelMetadata validates and replaces a JSON field value on a model.
+func (d *Database) SetModelMetadata(ctx context.Context, target ModelTarget, field string, value any) error {
+	return d.setMetadata(ctx, dbmodel.EntityTypeModel, target, "", field, value)
+}
+
+// SetApplicationMetadata validates and replaces a JSON field value on an application.
+func (d *Database) SetApplicationMetadata(ctx context.Context, target ApplicationTarget, field string, value any) error {
+	return d.setMetadata(ctx, dbmodel.EntityTypeApplication, target.Model, target.Application.Id(), field, value)
+}
+
+// ListModelMetadata lists the model's metadata ordered by field.
+func (d *Database) ListModelMetadata(ctx context.Context, target ModelTarget) ([]dbmodel.Metadata, error) {
+	return d.listMetadata(ctx, dbmodel.EntityTypeModel, target, "")
+}
+
+// ListApplicationMetadata lists the application's metadata ordered by field.
+func (d *Database) ListApplicationMetadata(ctx context.Context, target ApplicationTarget) ([]dbmodel.Metadata, error) {
+	return d.listMetadata(ctx, dbmodel.EntityTypeApplication, target.Model, target.Application.Id())
+}
+
+// RemoveModelMetadata removes one field value from a model.
+func (d *Database) RemoveModelMetadata(ctx context.Context, target ModelTarget, field string) error {
+	return d.removeMetadata(ctx, dbmodel.EntityTypeModel, target, "", field)
+}
+
+// RemoveApplicationMetadata removes one field value from an application.
+func (d *Database) RemoveApplicationMetadata(ctx context.Context, target ApplicationTarget, field string) error {
+	return d.removeMetadata(ctx, dbmodel.EntityTypeApplication, target.Model, target.Application.Id(), field)
+}
+
+func (d *Database) setMetadata(ctx context.Context, entityType dbmodel.EntityType, model ModelTarget, applicationName, field string, value any) (err error) {
+	const op = "db.setMetadata"
+	if err := d.ready(); err != nil {
+		return err
+	}
+
+	durationObserver := servermon.DurationObserver(servermon.DBQueryDurationHistogram, op)
+	defer durationObserver()
+	defer servermon.ErrorCounter(servermon.DBQueryErrorCount, &err, op)
+
+	modelID, err := d.metadataModelID(ctx, entityType, model, applicationName)
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return errors.Codef(errors.CodeBadRequest, "metadata value is not JSON: %w", err)
+	}
+	assignmentID, err := d.validateMetadata(ctx, entityType, field, raw)
+	if err != nil {
+		return err
+	}
+
+	metadata := dbmodel.Metadata{
+		ModelID:         modelID,
+		ApplicationName: applicationName,
+		EntityType:      entityType,
+		EntityFieldID:   assignmentID,
+		Value:           dbmodel.JSON(raw),
+	}
+	if err := d.DB.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns: []clause.Column{
+			{Name: "entity_type"},
+			{Name: "model_id"},
+			{Name: "application_name"},
+			{Name: "entity_field_id"},
+		},
+		DoUpdates: clause.AssignmentColumns([]string{"value"}),
+	}).Create(&metadata).Error; err != nil {
+		return dbError(err)
+	}
+	return nil
+}
+
+func (d *Database) listMetadata(ctx context.Context, entityType dbmodel.EntityType, model ModelTarget, applicationName string) (_ []dbmodel.Metadata, err error) {
+	const op = "db.listMetadata"
+	if err := d.ready(); err != nil {
+		return nil, err
+	}
+
+	durationObserver := servermon.DurationObserver(servermon.DBQueryDurationHistogram, op)
+	defer durationObserver()
+	defer servermon.ErrorCounter(servermon.DBQueryErrorCount, &err, op)
+
+	modelID, err := d.metadataModelID(ctx, entityType, model, applicationName)
+	if err != nil {
+		return nil, err
+	}
+
+	var metadata []dbmodel.Metadata
+	err = d.DB.WithContext(ctx).
+		Preload("EntityField.Field").
+		Where("entity_type = ? AND model_id = ? AND application_name = ?", entityType, modelID, applicationName).
+		Find(&metadata).Error
+	if err != nil {
+		return nil, dbError(err)
+	}
+	for i := range metadata {
+		metadata[i].Field = metadata[i].EntityField.Field.DisplayName
+	}
+	sort.Slice(metadata, func(i, j int) bool { return metadata[i].Field < metadata[j].Field })
+	return metadata, nil
+}
+
+func (d *Database) removeMetadata(ctx context.Context, entityType dbmodel.EntityType, model ModelTarget, applicationName, field string) (err error) {
+	const op = "db.removeMetadata"
+	if err := d.ready(); err != nil {
+		return err
+	}
+
+	durationObserver := servermon.DurationObserver(servermon.DBQueryDurationHistogram, op)
+	defer durationObserver()
+	defer servermon.ErrorCounter(servermon.DBQueryErrorCount, &err, op)
+
+	modelID, err := d.metadataModelID(ctx, entityType, model, applicationName)
+	if err != nil {
+		return err
+	}
+	assignment, err := d.metadataAssignmentID(ctx, entityType, field)
+	if err != nil {
+		if errors.ErrorCode(err) == errors.CodeNotFound {
+			return errors.Codef(errors.CodeBadRequest, "metadata field %q is not assigned to %s", field, entityType)
+		}
+		return err
+	}
+
+	result := d.DB.WithContext(ctx).
+		Where("entity_type = ? AND model_id = ? AND application_name = ? AND entity_field_id = ?", entityType, modelID, applicationName, assignment.ID).
+		Delete(&dbmodel.Metadata{})
+	if result.Error != nil {
+		return dbError(result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return errors.Codef(errors.CodeNotFound, "metadata field %q not found", field)
+	}
+	return nil
+}
+
+// metadataModelID resolves the target's model row, rejecting malformed targets
+// with BadRequest before they reach the database.
+func (d *Database) metadataModelID(ctx context.Context, entityType dbmodel.EntityType, model ModelTarget, applicationName string) (uint, error) {
+	validApplication := entityType == dbmodel.EntityTypeModel || names.IsValidApplication(applicationName)
+	if model.UUID == uuid.Nil || !validApplication {
+		return 0, errors.Codef(errors.CodeBadRequest, "invalid model or application target")
+	}
+	var stored dbmodel.Model
+	if err := d.DB.WithContext(ctx).Select("id").Where("uuid = ?", model.UUID.String()).First(&stored).Error; err != nil {
+		return 0, dbError(err)
+	}
+	return stored.ID, nil
+}
+
+// metadataAssignmentID returns the assignment of field to an entity type.
+func (d *Database) metadataAssignmentID(ctx context.Context, entityType dbmodel.EntityType, field string) (dbmodel.InventoryEntityField, error) {
+	var assignment dbmodel.InventoryEntityField
+	err := d.DB.WithContext(ctx).
+		Preload("Field").
+		Where("entity_type_id = (SELECT id FROM inventory_entity_types WHERE name = ?)", entityType).
+		Where("field_id = (SELECT id FROM inventory_fields WHERE display_name = ?)", field).
+		First(&assignment).Error
+	if err != nil {
+		return assignment, dbError(err)
+	}
+	return assignment, nil
+}
+
+// GetMetadataSchema returns the JSON Schema document describing the metadata
+// fields assigned to an entity type. It is built from the inventory definition
+// tables on every call, so SQL edits take effect without a restart.
+func (d *Database) GetMetadataSchema(ctx context.Context, entityType dbmodel.EntityType) (json.RawMessage, error) {
+	fields, _, err := d.metadataFields(ctx, entityType)
+	if err != nil {
+		return nil, err
+	}
+	return verify.Document(fields)
+}
+
+// metadataFields loads the fields assigned to an entity type, keyed by display name.
+func (d *Database) metadataFields(ctx context.Context, entityType dbmodel.EntityType) ([]verify.Field, map[string]uint, error) {
+	var assignments []dbmodel.InventoryEntityField
+	err := d.DB.WithContext(ctx).
+		Preload("Field.FieldType").
+		Where("entity_type_id = (SELECT id FROM inventory_entity_types WHERE name = ?)", entityType).
+		Find(&assignments).Error
+	if err != nil {
+		return nil, nil, dbError(err)
+	}
+
+	fields := make([]verify.Field, 0, len(assignments))
+	assignmentIDs := make(map[string]uint, len(assignments))
+	for _, assignment := range assignments {
+		fieldType := assignment.Field.FieldType
+		assignmentIDs[assignment.Field.DisplayName] = assignment.ID
+		field := verify.Field{
+			Name:          assignment.Field.DisplayName,
+			Description:   assignment.Field.Purpose.String,
+			Type:          verify.Type(fieldType.JSONType),
+			Limit:         assignment.Limit,
+			Format:        fieldType.Format.String,
+			Minimum:       nullableFloat(fieldType.MinValue),
+			Maximum:       nullableFloat(fieldType.MaxValue),
+			AllowedValues: json.RawMessage(fieldType.AllowedValues),
+		}
+		if fieldType.ValidationExpr.Valid {
+			field.Pattern = "^(" + fieldType.ValidationExpr.String + ")$"
+		}
+		fields = append(fields, field)
+	}
+	return fields, assignmentIDs, nil
+}
+
+// validateMetadata validates a field value against the entity type's schema,
+// returning the assignment ID to store the value under.
+func (d *Database) validateMetadata(ctx context.Context, entityType dbmodel.EntityType, field string, raw []byte) (uint, error) {
+	fields, assignmentIDs, err := d.metadataFields(ctx, entityType)
+	if err != nil {
+		return 0, err
+	}
+	document, err := verify.Document(fields)
+	if err != nil {
+		return 0, err
+	}
+	schema, err := verify.Compile(document)
+	if err != nil {
+		return 0, err
+	}
+	if err := verify.Validate(schema, map[string]any{field: json.RawMessage(raw)}); err != nil {
+		return 0, errors.Codef(errors.CodeBadRequest, "invalid metadata: %w", err)
+	}
+	assignmentID, ok := assignmentIDs[field]
+	if !ok {
+		return 0, errors.Codef(errors.CodeBadRequest, "metadata field %q is not assigned to %s", field, entityType)
+	}
+	return assignmentID, nil
+}
+
+func nullableFloat(v sql.NullFloat64) *float64 {
+	if !v.Valid {
+		return nil
+	}
+	value := v.Float64
+	return &value
+}
