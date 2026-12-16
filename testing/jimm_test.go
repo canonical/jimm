@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -148,6 +149,115 @@ func TestFilterControllers(t *testing.T) {
 
 	_, err = client.FilterControllers(t.Context(), &apiparams.ListControllersRequest{Status: "pending"})
 	c.Check(err, qt.ErrorMatches, `invalid status "pending".*`)
+}
+
+// TestFilterControllersVersions checks the version filter and the default
+// order against the versions the backing controllers report. The e2e jobs
+// run controllers on the same or on different major versions, so the
+// expected results are worked out from the controllers JIMM has.
+func TestFilterControllersVersions(t *testing.T) {
+	c := qt.New(t)
+	s := jimmtest.SetupJimmWithControllers(c)
+
+	conn := s.Open(c, nil, "alice@canonical.com", nil)
+	defer conn.Close()
+	client := api.NewClient(conn)
+
+	cloudTag := names.NewCloudTag(jimmtest.TestE2ECloudName).String()
+	filter := func(c *qt.C, v string) []apiparams.ControllerInfo {
+		cis, err := client.FilterControllers(t.Context(), &apiparams.ListControllersRequest{
+			CloudTag:    cloudTag,
+			CloudRegion: jimmtest.TestE2ECloudRegionName,
+			Version:     v,
+			Status:      "available",
+		})
+		c.Assert(err, qt.IsNil)
+		return cis
+	}
+
+	all := filter(c, "")
+	c.Assert(all, qt.HasLen, len(s.GetControllersConfig(c).Controllers))
+
+	// Group the controllers by major and by major.minor version.
+	byMajor := make(map[string][]string)
+	byMajorMinor := make(map[string][]string)
+	maxMajor := 0
+	for _, ci := range all {
+		v, err := version.Parse(ci.AgentVersion)
+		c.Assert(err, qt.IsNil, qt.Commentf("controller %q", ci.Name))
+		major := fmt.Sprintf("%d", v.Major)
+		majorMinor := fmt.Sprintf("%d.%d", v.Major, v.Minor)
+		byMajor[major] = append(byMajor[major], ci.Name)
+		byMajorMinor[majorMinor] = append(byMajorMinor[majorMinor], ci.Name)
+		maxMajor = max(maxMajor, v.Major)
+	}
+
+	c.Run("default order", func(c *qt.C) {
+		checkDefaultControllerOrder(c, all)
+	})
+
+	for _, groups := range []map[string][]string{byMajor, byMajorMinor} {
+		for v, expected := range groups {
+			c.Run("version "+v, func(c *qt.C) {
+				cis := filter(c, v)
+				c.Check(controllerInfoNames(cis), qt.CmpEquals(cmpopts.SortSlices(func(a, b string) bool {
+					return a < b
+				})), expected)
+				checkDefaultControllerOrder(c, cis)
+			})
+		}
+	}
+
+	c.Run("version no controller has", func(c *qt.C) {
+		cis := filter(c, fmt.Sprintf("%d", maxMajor+1))
+		c.Check(cis, qt.HasLen, 0)
+	})
+}
+
+// checkDefaultControllerOrder checks that controllers listed with the cloud
+// filter are in the default order: major.minor version, then region
+// priority and creation time, newest first, then name.
+func checkDefaultControllerOrder(c *qt.C, cis []apiparams.ControllerInfo) {
+	c.Helper()
+	sorted := slices.IsSortedFunc(cis, func(a, b apiparams.ControllerInfo) int {
+		av, err := version.Parse(a.AgentVersion)
+		c.Assert(err, qt.IsNil)
+		bv, err := version.Parse(b.AgentVersion)
+		c.Assert(err, qt.IsNil)
+		switch {
+		case av.Major != bv.Major:
+			return bv.Major - av.Major
+		case av.Minor != bv.Minor:
+			return bv.Minor - av.Minor
+		case a.Priority != b.Priority:
+			return b.Priority - a.Priority
+		case !a.CreatedAt.Equal(b.CreatedAt):
+			return b.CreatedAt.Compare(a.CreatedAt)
+		default:
+			return strings.Compare(a.Name, b.Name)
+		}
+	})
+	c.Check(sorted, qt.IsTrue, qt.Commentf("controllers are not in the default order: %v", controllerInfoSummaries(cis)))
+}
+
+// controllerInfoNames returns the names of the given controllers, in order.
+func controllerInfoNames(cis []apiparams.ControllerInfo) []string {
+	out := make([]string, len(cis))
+	for i, ci := range cis {
+		out[i] = ci.Name
+	}
+	return out
+}
+
+// controllerInfoSummaries describes the fields the default order uses, for
+// test failure messages.
+func controllerInfoSummaries(cis []apiparams.ControllerInfo) []string {
+	summaries := make([]string, len(cis))
+	for i, ci := range cis {
+		summaries[i] = fmt.Sprintf("%s %s priority %d created %s",
+			ci.Name, ci.AgentVersion, ci.Priority, ci.CreatedAt.Format(time.RFC3339Nano))
+	}
+	return summaries
 }
 
 func TestListControllersOrdinaryUser(t *testing.T) {
