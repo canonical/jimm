@@ -60,6 +60,7 @@ type Metadata struct {
 	ApplicationName string               `gorm:"primarykey"`
 	EntityFieldID   uint                 `gorm:"primarykey"`
 	EntityField     InventoryEntityField `gorm:"foreignkey:EntityFieldID;references:ID"`
+	Model           Model                `gorm:"foreignkey:ModelID;references:ID"`
 	Value           JSON                 `gorm:"type:jsonb"`
 	Field           string               `gorm:"-:migration;<-:false"`
 }

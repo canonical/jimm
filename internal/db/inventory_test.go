@@ -171,3 +171,65 @@ func (s *dbSuite) TestMetadataTargetGuards(c *qt.C) {
 	// Unmigrated database.
 	c.Check(errors.ErrorCode((&db.Database{DB: s.Database.DB}).SetModelMetadata(ctx, model, "Owner", "a@b.org")), qt.Equals, errors.CodeUpgradeInProgress)
 }
+
+func (s *dbSuite) TestQueryModelsByMetadata(c *qt.C) {
+	ctx := context.Background()
+	model, app := s.initMetadataEnvironment(c)
+
+	c.Assert(s.Database.SetModelMetadata(ctx, model, "Owner", "owner@canonical.com"), qt.IsNil)
+	c.Assert(s.Database.SetApplicationMetadata(ctx, app, "SLA", 90), qt.IsNil)
+
+	// Only models are returned, as UUIDs.
+	uuids, err := s.Database.QueryModelsByMetadata(ctx, []db.MetadataFilter{
+		{Field: "Owner", Value: "owner@canonical.com"},
+	})
+	c.Assert(err, qt.IsNil)
+	c.Check(uuids, qt.DeepEquals, []string{model.UUID.String()})
+
+	// A value that matches nothing returns no models.
+	uuids, err = s.Database.QueryModelsByMetadata(ctx, []db.MetadataFilter{
+		{Field: "Owner", Value: "nobody@canonical.com"},
+	})
+	c.Assert(err, qt.IsNil)
+	c.Check(uuids, qt.HasLen, 0)
+
+	// An unknown field matches nothing; empty filters are rejected.
+	uuids, err = s.Database.QueryModelsByMetadata(ctx, []db.MetadataFilter{{Field: "Unknown", Value: 1}})
+	c.Assert(err, qt.IsNil)
+	c.Check(uuids, qt.HasLen, 0)
+	_, err = s.Database.QueryModelsByMetadata(ctx, nil)
+	c.Check(errors.ErrorCode(err), qt.Equals, errors.CodeBadRequest)
+}
+
+func (s *dbSuite) TestQueryApplicationsByMetadata(c *qt.C) {
+	ctx := context.Background()
+	model, app := s.initMetadataEnvironment(c)
+	otherApp := db.ApplicationTarget{Model: app.Model, Application: names.NewApplicationTag("other-app")}
+
+	c.Assert(s.Database.SetApplicationMetadata(ctx, app, "SLA", 90), qt.IsNil)
+	c.Assert(s.Database.SetApplicationMetadata(ctx, otherApp, "SLA", 80), qt.IsNil)
+
+	// Applications are returned with their parent model and name.
+	applications, err := s.Database.QueryApplicationsByMetadata(ctx, []db.MetadataFilter{
+		{Field: "SLA", Value: 80},
+	})
+	c.Assert(err, qt.IsNil)
+	c.Check(applications, qt.DeepEquals, []db.Application{
+		{ModelUUID: model.UUID.String(), Name: "other-app"},
+	})
+
+	// Multiple filters match any of them.
+	applications, err = s.Database.QueryApplicationsByMetadata(ctx, []db.MetadataFilter{
+		{Field: "SLA", Value: 90},
+		{Field: "SLA", Value: 80},
+	})
+	c.Assert(err, qt.IsNil)
+	c.Check(applications, qt.HasLen, 2)
+
+	// A model-only field never matches an application.
+	applications, err = s.Database.QueryApplicationsByMetadata(ctx, []db.MetadataFilter{
+		{Field: "Owner", Value: "owner@canonical.com"},
+	})
+	c.Assert(err, qt.IsNil)
+	c.Check(applications, qt.HasLen, 0)
+}

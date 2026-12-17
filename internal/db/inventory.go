@@ -273,3 +273,96 @@ func nullableFloat(v sql.NullFloat64) *float64 {
 	value := v.Float64
 	return &value
 }
+
+// MetadataFilter is one key=value pair to match. Values are compared as JSON.
+type MetadataFilter struct {
+	Field string
+	Value any
+}
+
+// Application identifies an application within its parent model.
+type Application struct {
+	ModelUUID string
+	Name      string
+}
+
+// QueryModelsByMetadata returns the UUIDs of models whose metadata matches any filter.
+func (d *Database) QueryModelsByMetadata(ctx context.Context, filters []MetadataFilter) ([]string, error) {
+	entities, err := d.queryMetadata(ctx, dbmodel.EntityTypeModel, filters)
+	if err != nil {
+		return nil, err
+	}
+	uuids := make([]string, 0, len(entities))
+	for _, entity := range entities {
+		uuids = append(uuids, entity.ModelUUID)
+	}
+	return uuids, nil
+}
+
+// QueryApplicationsByMetadata returns the applications whose metadata matches any filter.
+func (d *Database) QueryApplicationsByMetadata(ctx context.Context, filters []MetadataFilter) ([]Application, error) {
+	entities, err := d.queryMetadata(ctx, dbmodel.EntityTypeApplication, filters)
+	if err != nil {
+		return nil, err
+	}
+	applications := make([]Application, 0, len(entities))
+	for _, entity := range entities {
+		applications = append(applications, Application{ModelUUID: entity.ModelUUID, Name: entity.Application})
+	}
+	return applications, nil
+}
+
+// entity identifies a model or application that matched a metadata query.
+// Application is empty for models.
+type entity struct {
+	ModelUUID   string
+	Application string
+}
+
+// queryMetadata returns the distinct entities of the given type whose metadata
+// matches any filter.
+func (d *Database) queryMetadata(ctx context.Context, entityType dbmodel.EntityType, filters []MetadataFilter) (_ []entity, err error) {
+	const op = "db.queryMetadata"
+	if err := d.ready(); err != nil {
+		return nil, err
+	}
+
+	durationObserver := servermon.DurationObserver(servermon.DBQueryDurationHistogram, op)
+	defer durationObserver()
+	defer servermon.ErrorCounter(servermon.DBQueryErrorCount, &err, op)
+
+	if len(filters) == 0 {
+		return nil, errors.Codef(errors.CodeBadRequest, "at least one metadata filter is required")
+	}
+
+	var filtersSQL string
+	var args []any
+	for i, filter := range filters {
+		raw, err := json.Marshal(filter.Value)
+		if err != nil {
+			return nil, errors.Codef(errors.CodeBadRequest, "metadata value is not JSON: %w", err)
+		}
+		if i > 0 {
+			filtersSQL += " OR "
+		}
+		filtersSQL += "(entity_field_id IN (SELECT id FROM inventory_entity_fields WHERE field_id = (SELECT id FROM inventory_fields WHERE display_name = ?)) AND value = ?)"
+		args = append(args, filter.Field, dbmodel.JSON(raw))
+	}
+
+	var rows []dbmodel.Metadata
+	err = d.DB.WithContext(ctx).
+		Preload("Model").
+		Where("entity_type = ?", entityType).
+		Where("("+filtersSQL+")", args...).
+		Distinct("model_id, application_name").
+		Find(&rows).Error
+	if err != nil {
+		return nil, dbError(err)
+	}
+
+	entities := make([]entity, 0, len(rows))
+	for _, row := range rows {
+		entities = append(entities, entity{ModelUUID: row.Model.UUID.String, Application: row.ApplicationName})
+	}
+	return entities, nil
+}
