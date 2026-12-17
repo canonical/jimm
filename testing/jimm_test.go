@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -153,8 +152,8 @@ func TestFilterControllers(t *testing.T) {
 
 // TestFilterControllersVersions checks the version filter and the default
 // order against the versions the backing controllers report. The e2e jobs
-// run controllers on the same or on different major versions, so the
-// expected results are worked out from the controllers JIMM has.
+// run controllers on the same or on different major versions, so what to
+// expect is worked out from the controllers JIMM has.
 func TestFilterControllersVersions(t *testing.T) {
 	c := qt.New(t)
 	s := jimmtest.SetupJimmWithControllers(c)
@@ -163,101 +162,85 @@ func TestFilterControllersVersions(t *testing.T) {
 	defer conn.Close()
 	client := api.NewClient(conn)
 
-	cloudTag := names.NewCloudTag(jimmtest.TestE2ECloudName).String()
-	filter := func(c *qt.C, v string) []apiparams.ControllerInfo {
-		cis, err := client.FilterControllers(t.Context(), &apiparams.ListControllersRequest{
-			CloudTag:    cloudTag,
-			CloudRegion: jimmtest.TestE2ECloudRegionName,
-			Version:     v,
-			Status:      "available",
-		})
-		c.Assert(err, qt.IsNil)
-		return cis
+	controllers := listControllersForVersion(c, client, "")
+	c.Assert(controllers, qt.HasLen, len(s.GetControllersConfig(c).Controllers))
+
+	// The default order lists the highest major.minor version first. Its
+	// tie-breaks (priority, creation time and name) are tested in
+	// internal/db.
+	for i := 1; i < len(controllers); i++ {
+		previous := parseAgentVersion(c, controllers[i-1])
+		current := parseAgentVersion(c, controllers[i])
+		higher := current.Major > previous.Major ||
+			(current.Major == previous.Major && current.Minor > previous.Minor)
+		c.Check(higher, qt.IsFalse, qt.Commentf("%s (%s) is listed after %s (%s)",
+			controllers[i].Name, controllers[i].AgentVersion,
+			controllers[i-1].Name, controllers[i-1].AgentVersion))
 	}
 
-	all := filter(c, "")
-	c.Assert(all, qt.HasLen, len(s.GetControllersConfig(c).Controllers))
+	// Filtering by a controller's major or major.minor version returns the
+	// controllers with that version, in the same order as the full list.
+	highestMajor := 0
+	for _, controller := range controllers {
+		v := parseAgentVersion(c, controller)
+		highestMajor = max(highestMajor, v.Major)
 
-	// Group the controllers by major and by major.minor version.
-	byMajor := make(map[string][]string)
-	byMajorMinor := make(map[string][]string)
-	maxMajor := 0
-	for _, ci := range all {
-		v, err := version.Parse(ci.AgentVersion)
-		c.Assert(err, qt.IsNil, qt.Commentf("controller %q", ci.Name))
-		major := fmt.Sprintf("%d", v.Major)
-		majorMinor := fmt.Sprintf("%d.%d", v.Major, v.Minor)
-		byMajor[major] = append(byMajor[major], ci.Name)
-		byMajorMinor[majorMinor] = append(byMajorMinor[majorMinor], ci.Name)
-		maxMajor = max(maxMajor, v.Major)
-	}
-
-	c.Run("default order", func(c *qt.C) {
-		checkDefaultControllerOrder(c, all)
-	})
-
-	for _, groups := range []map[string][]string{byMajor, byMajorMinor} {
-		for v, expected := range groups {
-			c.Run("version "+v, func(c *qt.C) {
-				cis := filter(c, v)
-				c.Check(controllerInfoNames(cis), qt.CmpEquals(cmpopts.SortSlices(func(a, b string) bool {
-					return a < b
-				})), expected)
-				checkDefaultControllerOrder(c, cis)
-			})
+		var sameMajor, sameMajorMinor []string
+		for _, other := range controllers {
+			otherVersion := parseAgentVersion(c, other)
+			if otherVersion.Major != v.Major {
+				continue
+			}
+			sameMajor = append(sameMajor, other.Name)
+			if otherVersion.Minor == v.Minor {
+				sameMajorMinor = append(sameMajorMinor, other.Name)
+			}
 		}
+
+		major := fmt.Sprintf("%d", v.Major)
+		c.Check(controllerInfoNames(listControllersForVersion(c, client, major)), qt.DeepEquals,
+			sameMajor, qt.Commentf("version %q", major))
+
+		majorMinor := fmt.Sprintf("%d.%d", v.Major, v.Minor)
+		c.Check(controllerInfoNames(listControllersForVersion(c, client, majorMinor)), qt.DeepEquals,
+			sameMajorMinor, qt.Commentf("version %q", majorMinor))
 	}
 
-	c.Run("version no controller has", func(c *qt.C) {
-		cis := filter(c, fmt.Sprintf("%d", maxMajor+1))
-		c.Check(cis, qt.HasLen, 0)
-	})
+	// No controller has the next major version.
+	nextMajor := fmt.Sprintf("%d", highestMajor+1)
+	c.Check(listControllersForVersion(c, client, nextMajor), qt.HasLen, 0)
 }
 
-// checkDefaultControllerOrder checks that controllers listed with the cloud
-// filter are in the default order: major.minor version, then region
-// priority and creation time, newest first, then name.
-func checkDefaultControllerOrder(c *qt.C, cis []apiparams.ControllerInfo) {
+// listControllersForVersion lists the available controllers serving the e2e
+// cloud region that match versionFilter, in the default order. An empty
+// versionFilter matches every version.
+func listControllersForVersion(c *qt.C, client *api.Client, versionFilter string) []apiparams.ControllerInfo {
 	c.Helper()
-	sorted := slices.IsSortedFunc(cis, func(a, b apiparams.ControllerInfo) int {
-		av, err := version.Parse(a.AgentVersion)
-		c.Assert(err, qt.IsNil)
-		bv, err := version.Parse(b.AgentVersion)
-		c.Assert(err, qt.IsNil)
-		switch {
-		case av.Major != bv.Major:
-			return bv.Major - av.Major
-		case av.Minor != bv.Minor:
-			return bv.Minor - av.Minor
-		case a.Priority != b.Priority:
-			return b.Priority - a.Priority
-		case !a.CreatedAt.Equal(b.CreatedAt):
-			return b.CreatedAt.Compare(a.CreatedAt)
-		default:
-			return strings.Compare(a.Name, b.Name)
-		}
+	controllers, err := client.FilterControllers(c.Context(), &apiparams.ListControllersRequest{
+		CloudTag:    names.NewCloudTag(jimmtest.TestE2ECloudName).String(),
+		CloudRegion: jimmtest.TestE2ECloudRegionName,
+		Version:     versionFilter,
+		Status:      "available",
 	})
-	c.Check(sorted, qt.IsTrue, qt.Commentf("controllers are not in the default order: %v", controllerInfoSummaries(cis)))
+	c.Assert(err, qt.IsNil, qt.Commentf("version %q", versionFilter))
+	return controllers
+}
+
+// parseAgentVersion returns the agent version of the controller.
+func parseAgentVersion(c *qt.C, controller apiparams.ControllerInfo) version.Number {
+	c.Helper()
+	v, err := version.Parse(controller.AgentVersion)
+	c.Assert(err, qt.IsNil, qt.Commentf("controller %q", controller.Name))
+	return v
 }
 
 // controllerInfoNames returns the names of the given controllers, in order.
-func controllerInfoNames(cis []apiparams.ControllerInfo) []string {
-	out := make([]string, len(cis))
-	for i, ci := range cis {
-		out[i] = ci.Name
+func controllerInfoNames(controllers []apiparams.ControllerInfo) []string {
+	out := make([]string, len(controllers))
+	for i, controller := range controllers {
+		out[i] = controller.Name
 	}
 	return out
-}
-
-// controllerInfoSummaries describes the fields the default order uses, for
-// test failure messages.
-func controllerInfoSummaries(cis []apiparams.ControllerInfo) []string {
-	summaries := make([]string, len(cis))
-	for i, ci := range cis {
-		summaries[i] = fmt.Sprintf("%s %s priority %d created %s",
-			ci.Name, ci.AgentVersion, ci.Priority, ci.CreatedAt.Format(time.RFC3339Nano))
-	}
-	return summaries
 }
 
 func TestListControllersOrdinaryUser(t *testing.T) {
