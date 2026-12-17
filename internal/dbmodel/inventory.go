@@ -29,6 +29,7 @@ type InventoryFieldType struct {
 	Format         sql.NullString
 	MinValue       sql.NullFloat64
 	MaxValue       sql.NullFloat64
+	MaxLength      int  `gorm:"default:1000"`
 	AllowedValues  JSON `gorm:"type:jsonb"`
 }
 

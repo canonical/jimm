@@ -4,6 +4,7 @@ package db_test
 
 import (
 	"context"
+	"strings"
 
 	qt "github.com/frankban/quicktest"
 	"github.com/google/uuid"
@@ -111,6 +112,9 @@ func (s *dbSuite) TestMetadataValidation(c *qt.C) {
 		{"SLA out of range", func() error { return s.Database.SetApplicationMetadata(ctx, app, "SLA", 100.1) }, false},
 		{"SLA wrong type", func() error { return s.Database.SetApplicationMetadata(ctx, app, "SLA", "99") }, false},
 		{"unassigned field", func() error { return s.Database.SetModelMetadata(ctx, model, "SLA", 99) }, false},
+		{"string too long", func() error {
+			return s.Database.SetModelMetadata(ctx, model, "Owner", strings.Repeat("a", 1001)+"@b.org")
+		}, false},
 		{"field on wrong entity", func() error { return s.Database.SetApplicationMetadata(ctx, app, "Owner", "a@b.org") }, false},
 	} {
 		c.Check(test.set(), qt.Satisfies, func(err error) bool {

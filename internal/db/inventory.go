@@ -231,6 +231,7 @@ func (d *Database) metadataFields(ctx context.Context, entityType dbmodel.Entity
 			Format:        fieldType.Format.String,
 			Minimum:       nullableFloat(fieldType.MinValue),
 			Maximum:       nullableFloat(fieldType.MaxValue),
+			MaxLength:     fieldType.MaxLength,
 			AllowedValues: json.RawMessage(fieldType.AllowedValues),
 		}
 		if fieldType.ValidationExpr.Valid {

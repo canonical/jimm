@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS inventory_field_types (
     format TEXT,
     min_value DOUBLE PRECISION,
     max_value DOUBLE PRECISION,
+    -- max_length caps string values; the default keeps index entries small.
+    max_length INTEGER NOT NULL DEFAULT 1000 CHECK (max_length > 0),
     allowed_values JSONB CHECK (allowed_values IS NULL OR jsonb_typeof(allowed_values) = 'array')
 );
 
