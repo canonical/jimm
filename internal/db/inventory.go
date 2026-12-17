@@ -346,7 +346,7 @@ func (d *Database) queryMetadata(ctx context.Context, entityType dbmodel.EntityT
 		if i > 0 {
 			filtersSQL += " OR "
 		}
-		filtersSQL += "(entity_field_id IN (SELECT id FROM inventory_entity_fields WHERE field_id = (SELECT id FROM inventory_fields WHERE display_name = ?)) AND value = ?)"
+		filtersSQL += "(entity_field_id IN (SELECT id FROM inventory_entity_fields WHERE field_id = (SELECT id FROM inventory_fields WHERE display_name = ?)) AND value @> ?)"
 		args = append(args, filter.Field, dbmodel.JSON(raw))
 	}
 

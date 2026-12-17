@@ -236,4 +236,29 @@ func (s *dbSuite) TestQueryApplicationsByMetadata(c *qt.C) {
 	})
 	c.Assert(err, qt.IsNil)
 	c.Check(applications, qt.HasLen, 0)
+
+	// A multi-value field is searched by containment: one element matches, a
+	// substring does not, and a scalar field still matches only exactly.
+	c.Assert(s.Database.SetApplicationMetadata(ctx, app, "Environment", []string{"dev", "staging"}), qt.IsNil)
+
+	for _, test := range []struct {
+		field string
+		value any
+		want  int
+	}{
+		{"Environment", "dev", 1},                      // one element of the array
+		{"Environment", []string{"dev"}, 1},            // subset of the array
+		{"Environment", []string{"dev", "staging"}, 1}, // whole array
+		{"Environment", "de", 0},                       // substring of an element
+		{"Environment", []string{"dev", "prod"}, 0},    // not a subset
+		{"Environment", "prod", 0},                     // element not present
+		{"SLA", 90, 1},                                 // scalar matches exactly
+		{"SLA", 9, 0},                                  // scalar does not match partially
+	} {
+		applications, err = s.Database.QueryApplicationsByMetadata(ctx, []db.MetadataFilter{
+			{Field: test.field, Value: test.value},
+		})
+		c.Assert(err, qt.IsNil)
+		c.Check(applications, qt.HasLen, test.want, qt.Commentf("%s = %v", test.field, test.value))
+	}
 }

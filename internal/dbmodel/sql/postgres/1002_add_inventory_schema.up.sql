@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS metadata (
     PRIMARY KEY (entity_type, model_id, application_name, entity_field_id)
 );
 
--- Metadata searches filter by entity type, field and value without knowing
--- the model, so the primary key cannot serve them. This index can.
-CREATE INDEX IF NOT EXISTS idx_metadata_type_field_value
-    ON metadata (entity_type, entity_field_id, value);
+-- Metadata searches filter by value without knowing the model, so the primary
+-- key cannot serve them. A GIN index supports containment on jsonb, so array
+-- values can be searched by one element, and has no entry size limit.
+CREATE INDEX IF NOT EXISTS idx_metadata_value ON metadata USING gin (value jsonb_path_ops);
