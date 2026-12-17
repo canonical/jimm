@@ -19,14 +19,32 @@ one can wrap the migration file with BEGIN/COMMIT instructions.
 
 ## Migration numbering
 
-Numbers 1-999 are for the `v3` branch. Numbers 1000+ are for `feature/juju-4`.
+The `v3` and `v4` branches share one migration sequence. A database can be
+upgraded from v3 to v4 and rolled back from v4 to v3, so both branches must
+have every migration, with the same number and the same SQL.
 
-- New v3 migration: next number below 1000 (e.g. `040_...`)
-- New v4 migration: next number from 1000 (e.g. `1001_...`)
-- Merging v3 into v4: keep v3's numbers as-is, v4's stay at 1000+. Never renumber.
+- A new migration takes the next number, on either branch.
+- Add it to both `v3` and `v4` in the same change, or before either is
+  released.
+- A migration must work with the code on both branches. If it removes or
+  renames something one branch still uses, change that code on both branches
+  too.
+- Never renumber a released migration.
 
-Renumbering breaks in-place upgrades: a database at version N re-runs already-applied SQL or skips new migrations. Gaps in the sequence are fine.
+This is because golang-migrate records only the database's version. A
+binary that has no migration file with that number fails to start with
+`no migration found for version N`, and a binary only applies migrations
+numbered above the recorded version.
 
-### After v4 is released
+### Migration 1001
 
-If v3 receives a new migration after v4 has been released, copy it into the v4 migration range with a new number above 1000, clearly stating in a document which migration file you are copying. The v4 copy must be idempotent: it must succeed whether the original v3 migration has already run or not. This allows a v4 database already past version 1000 to receive the schema change, while allowing a database upgraded from the corresponding v3 release to run both migrations safely.
+JIMM v4.0.0 shipped `1001_unique_cloud_region_controller_priority`, from
+when v4 migrations were numbered from 1000. It was renamed to `040` and
+added to v3, so both branches share it. A database that ran v4.0.0 is
+recorded at version 1001, and no later release has that file. Before
+upgrading such a database, set its version to 40, as the schema is already
+the same:
+
+```sql
+UPDATE jimm_schema_migrations SET version = 40, dirty = false;
+```

@@ -507,13 +507,13 @@ controllers:
 	}
 }
 
-// TestCloudRegionControllerPriorityUnique checks that migration 1001 removes
+// TestCloudRegionControllerPriorityUnique checks that migration 40 removes
 // soft-deleted and duplicate priorities, and that the index then rejects new
 // duplicates.
 func (s *dbSuite) TestCloudRegionControllerPriorityUnique(c *qt.C) {
 	ctx := context.Background()
 
-	migrations, err := migrationsBelow(1001)
+	migrations, err := migrationsBelow(40)
 	c.Assert(err, qt.IsNil)
 	err = s.Database.MigrateFromSource(ctx, migrations, "migrations")
 	c.Assert(err, qt.IsNil)
