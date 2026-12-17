@@ -57,3 +57,8 @@ CREATE TABLE IF NOT EXISTS metadata (
         OR (entity_type = 'application' AND application_name <> '')),
     PRIMARY KEY (entity_type, model_id, application_name, entity_field_id)
 );
+
+-- Metadata searches filter by entity type, field and value without knowing
+-- the model, so the primary key cannot serve them. This index can.
+CREATE INDEX IF NOT EXISTS idx_metadata_type_field_value
+    ON metadata (entity_type, entity_field_id, value);
