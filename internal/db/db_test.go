@@ -62,12 +62,12 @@ func (s *dbSuite) TestMigrate(c *qt.C) {
 	c.Assert(err, qt.IsNil)
 }
 
-// TestMigrationRanges verifies that migrations below 40 can be applied first,
-// followed by the complete migration set. This models upgrading a database
-// from a release before migration 40, such as v3.6.4.
+// TestMigrationRanges verifies that migrations below 1000 can be applied first,
+// followed by the complete migration set. This models upgrading a v3 database
+// before applying the v4-only 1000+ migrations.
 func (s *dbSuite) TestMigrationRanges(c *qt.C) {
 	ctx := context.Background()
-	lowMigrations, err := migrationsBelow(40)
+	lowMigrations, err := migrationsBelow(1000)
 	c.Assert(err, qt.IsNil)
 
 	err = s.Database.MigrateFromSource(ctx, lowMigrations, "migrations")
