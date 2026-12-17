@@ -4,7 +4,11 @@ package jujuapi
 
 import (
 	"context"
+	stderrors "errors"
 	"net/http"
+
+	"github.com/juju/zaputil/zapctx"
+	"go.uber.org/zap"
 
 	"github.com/canonical/jimm/v3/internal/auth"
 	"github.com/canonical/jimm/v3/internal/errors"
@@ -36,6 +40,8 @@ func authenticateStream(ctx context.Context, w http.ResponseWriter, req *http.Re
 			return ctx, errors.Codef(errors.CodeUnauthorized, "%w", err)
 		}
 		return middleware.ContextWithIdentity(ctx, user), nil
+	} else if !stderrors.Is(err, http.ErrNoCookie) {
+		zapctx.Warn(ctx, "failed to read session cookie", zap.Error(err))
 	}
 
 	// Although the authentication details are sent via basic auth headers, they are not a username/password.
