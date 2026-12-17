@@ -719,7 +719,7 @@ func NewServiceFromDependencies(ctx context.Context, deps *ServiceDependencies) 
 	// HTTP Migration endpoints
 	mountHandler("/migrate", jimmhttp.NewMigrationHTTPProxyHandler(s.jimm.LoginManager, s.jimm.JujuManager, s.jimm.JujuAuthFactory))
 	// Log transfer endpoint
-	s.mux.Handle("/migrate/logtransfer", jujuapi.LogTransferHandler(ctx, s.jimm, params))
+	s.mux.Handle("/migrate/logtransfer", websocketCsrf.Handler(jujuapi.LogTransferHandler(ctx, s.jimm, params)))
 
 	// serve the ssh public key fingerprint
 	s.mux.Get("/ssh/public-key-fingerprints", jimmhttp.WriteFingerprints(deps.HostKeyFingerprints))

@@ -8,12 +8,11 @@ import (
 	"io"
 	"strings"
 
+	groupspb "github.com/canonical/hook-service/gen/hook/groups/v1"
 	"golang.org/x/oauth2"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
-
-	groupspb "github.com/canonical/hook-service/gen/hook/groups/v1"
 )
 
 // serviceAccountSuffix is appended to service account usernames by the
