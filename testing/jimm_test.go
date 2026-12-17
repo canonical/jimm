@@ -169,11 +169,9 @@ func TestFilterControllersVersions(t *testing.T) {
 	// tie-breaks (priority, creation time and name) are tested in
 	// internal/db.
 	for i := 1; i < len(controllers); i++ {
-		previous := parseAgentVersion(c, controllers[i-1])
-		current := parseAgentVersion(c, controllers[i])
-		higher := current.Major > previous.Major ||
-			(current.Major == previous.Major && current.Minor > previous.Minor)
-		c.Check(higher, qt.IsFalse, qt.Commentf("%s (%s) is listed after %s (%s)",
+		previous := majorMinor(parseAgentVersion(c, controllers[i-1]))
+		current := majorMinor(parseAgentVersion(c, controllers[i]))
+		c.Check(current.Compare(previous) <= 0, qt.IsTrue, qt.Commentf("%s (%s) is listed after %s (%s)",
 			controllers[i].Name, controllers[i].AgentVersion,
 			controllers[i-1].Name, controllers[i-1].AgentVersion))
 	}
@@ -232,6 +230,12 @@ func parseAgentVersion(c *qt.C, controller apiparams.ControllerInfo) version.Num
 	v, err := version.Parse(controller.AgentVersion)
 	c.Assert(err, qt.IsNil, qt.Commentf("controller %q", controller.Name))
 	return v
+}
+
+// majorMinor returns v without its tag, patch and build, since the default
+// order compares major.minor only.
+func majorMinor(v version.Number) version.Number {
+	return version.Number{Major: v.Major, Minor: v.Minor}
 }
 
 // controllerInfoNames returns the names of the given controllers, in order.
