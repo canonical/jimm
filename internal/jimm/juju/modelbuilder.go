@@ -38,6 +38,11 @@ func controllerMajorVersion(c *dbmodel.Controller) int {
 	return v.Major
 }
 
+// minJujuVersionWithoutModelAdminGrant is the first Juju controller version
+// that redirects external users of a migrated model without requiring them
+// to be stored model users.
+var minJujuVersionWithoutModelAdminGrant = version.MustParse("3.6.31")
+
 type candidateController struct {
 	// controller is a candidate controller for the new model.
 	controller dbmodel.Controller
@@ -667,16 +672,32 @@ func (b *modelBuilder) CreateControllerModel() *modelBuilder {
 	// will remain on the controller and will trigger the "already exists
 	// in the backend controller" message above when the user
 	// attempts to create a model with the same name again.
-	// TODO(JUJU-8869): We need to keep this despite encoding permissions in
-	// JWTs because Juju returns a different result on migrated models otherwise.
-	if err := api.GrantJIMMModelAdmin(b.ctx, names.NewModelTag(info.UUID)); err != nil {
-		zapctx.Error(b.ctx, "leaked model", zap.String("model", info.UUID), zaputil.Error(err))
-		b.err = err
-		return b
+	//
+	// Older controllers only redirect a migrated model for users stored in
+	// their database, so JIMM needs the grant to see the redirect.
+	if needsJIMMModelAdminGrant(b.controller) {
+		if err := api.GrantJIMMModelAdmin(b.ctx, names.NewModelTag(info.UUID)); err != nil {
+			zapctx.Error(b.ctx, "leaked model", zap.String("model", info.UUID), zaputil.Error(err))
+			b.err = err
+			return b
+		}
 	}
 
 	b.modelInfo = info
 	return b
+}
+
+// needsJIMMModelAdminGrant returns true if the controller only redirects
+// external users of a migrated model when they are stored model users.
+// Controllers with an unknown version are assumed to need the grant.
+//
+// TODO: No 4.x release redirects model info requests for migrated models yet,
+// so every 4.x controller still needs the grant. The fix is on the unreleased
+// 4.0 branch and may be picked up by 4.1. Once each has a release with the
+// fix, replace the major version check with the minimum fixed version.
+func needsJIMMModelAdminGrant(ctl *dbmodel.Controller) bool {
+	v, err := version.Parse(ctl.AgentVersion)
+	return err != nil || v.Compare(minJujuVersionWithoutModelAdminGrant) < 0 || v.Major >= 4
 }
 
 func (b *modelBuilder) updateCredential(ctx context.Context, api API, cred *dbmodel.CloudCredential) error {
