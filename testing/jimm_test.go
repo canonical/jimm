@@ -238,7 +238,7 @@ func majorMinor(v version.Number) version.Number {
 	return version.Number{Major: v.Major, Minor: v.Minor}
 }
 
-// controllerInfoNames returns the names of the given controllers, in order.
+// controllerInfoNames returns the names of the given controllers.
 func controllerInfoNames(controllers []apiparams.ControllerInfo) []string {
 	out := make([]string, len(controllers))
 	for i, controller := range controllers {
