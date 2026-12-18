@@ -30,9 +30,10 @@ type streamModelProxier struct {
 }
 
 // Authenticate implements WSServer.Authenticate.
-// It supports both session-token and client-credentials Basic authentication.
+// It supports browser session cookies as well as session-token and
+// client-credentials Basic authentication.
 func (s streamModelProxier) Authenticate(ctx context.Context, w http.ResponseWriter, req *http.Request) (context.Context, error) {
-	return authenticateStreamBasicAuth(ctx, req, s.jimm.LoginManager)
+	return authenticateStream(ctx, w, req, s.jimm.LoginManager)
 }
 
 // ServeWS implements jimmhttp.WSServer.

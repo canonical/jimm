@@ -185,7 +185,7 @@ type halfCloseConn struct {
 
 // CloseWrite closes the whole pipe, as bufconn has no half-close.
 func (c halfCloseConn) CloseWrite() error {
-	return c.Conn.Close()
+	return c.Close()
 }
 
 func (s *sshSuite) TestSSHJump(c *qt.C) {

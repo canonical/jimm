@@ -9,12 +9,11 @@ import (
 	"slices"
 	"testing"
 
+	groupspb "github.com/canonical/hook-service/gen/hook/groups/v1"
 	qt "github.com/frankban/quicktest"
 	"go.uber.org/mock/gomock"
 	"golang.org/x/oauth2"
 	"google.golang.org/grpc/metadata"
-
-	groupspb "github.com/canonical/hook-service/gen/hook/groups/v1"
 )
 
 const testHookServiceAddress = "localhost:9091"

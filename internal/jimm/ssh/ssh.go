@@ -190,7 +190,7 @@ func (c *prefixConn) CloseWrite() error {
 	if hc, ok := c.Conn.(interface{ CloseWrite() error }); ok {
 		return hc.CloseWrite()
 	}
-	return c.Conn.Close()
+	return c.Close()
 }
 
 // SSHManagerParams contains the dependencies
