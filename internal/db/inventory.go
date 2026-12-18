@@ -6,7 +6,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"sort"
 
 	"github.com/google/uuid"
 	"github.com/juju/names/v6"
@@ -50,14 +49,16 @@ func (d *Database) ListApplicationMetadata(ctx context.Context, target Applicati
 	return d.listMetadata(ctx, dbmodel.EntityTypeApplication, target.Model, target.Application.Id())
 }
 
-// RemoveModelMetadata removes one field value from a model.
-func (d *Database) RemoveModelMetadata(ctx context.Context, target ModelTarget, field string) error {
-	return d.removeMetadata(ctx, dbmodel.EntityTypeModel, target, "", field)
+// RemoveModelMetadata removes the given field values from a model, or every
+// value if all is true.
+func (d *Database) RemoveModelMetadata(ctx context.Context, target ModelTarget, fields []string, all bool) error {
+	return d.removeMetadata(ctx, dbmodel.EntityTypeModel, target, "", fields, all)
 }
 
-// RemoveApplicationMetadata removes one field value from an application.
-func (d *Database) RemoveApplicationMetadata(ctx context.Context, target ApplicationTarget, field string) error {
-	return d.removeMetadata(ctx, dbmodel.EntityTypeApplication, target.Model, target.Application.Id(), field)
+// RemoveApplicationMetadata removes the given field values from an
+// application, or every value if all is true.
+func (d *Database) RemoveApplicationMetadata(ctx context.Context, target ApplicationTarget, fields []string, all bool) error {
+	return d.removeMetadata(ctx, dbmodel.EntityTypeApplication, target.Model, target.Application.Id(), fields, all)
 }
 
 func (d *Database) setMetadata(ctx context.Context, entityType dbmodel.EntityType, model ModelTarget, applicationName, field string, value any) (err error) {
@@ -121,8 +122,12 @@ func (d *Database) listMetadata(ctx context.Context, entityType dbmodel.EntityTy
 
 	var metadata []dbmodel.Metadata
 	err = d.DB.WithContext(ctx).
+		Select("metadata.*").
 		Preload("EntityField.Field").
+		Joins("JOIN inventory_entity_fields ON inventory_entity_fields.id = metadata.entity_field_id").
+		Joins("JOIN inventory_fields ON inventory_fields.id = inventory_entity_fields.field_id").
 		Where("entity_type = ? AND model_id = ? AND application_name = ?", entityType, modelID, applicationName).
+		Order("inventory_fields.display_name").
 		Find(&metadata).Error
 	if err != nil {
 		return nil, dbError(err)
@@ -130,11 +135,10 @@ func (d *Database) listMetadata(ctx context.Context, entityType dbmodel.EntityTy
 	for i := range metadata {
 		metadata[i].Field = metadata[i].EntityField.Field.DisplayName
 	}
-	sort.Slice(metadata, func(i, j int) bool { return metadata[i].Field < metadata[j].Field })
 	return metadata, nil
 }
 
-func (d *Database) removeMetadata(ctx context.Context, entityType dbmodel.EntityType, model ModelTarget, applicationName, field string) (err error) {
+func (d *Database) removeMetadata(ctx context.Context, entityType dbmodel.EntityType, model ModelTarget, applicationName string, fields []string, all bool) (err error) {
 	const op = "db.removeMetadata"
 	if err := d.ready(); err != nil {
 		return err
@@ -148,22 +152,35 @@ func (d *Database) removeMetadata(ctx context.Context, entityType dbmodel.Entity
 	if err != nil {
 		return err
 	}
-	assignment, err := d.metadataAssignmentID(ctx, entityType, field)
-	if err != nil {
-		if errors.ErrorCode(err) == errors.CodeNotFound {
-			return errors.Codef(errors.CodeBadRequest, "metadata field %q is not assigned to %s", field, entityType)
+	if !all && len(fields) == 0 {
+		return errors.Codef(errors.CodeBadRequest, "no fields specified and all is false")
+	}
+	query := d.DB.WithContext(ctx).
+		Where("entity_type = ? AND model_id = ? AND application_name = ?", entityType, modelID, applicationName)
+	if !all {
+		assignmentIDs := make([]uint, 0, len(fields))
+		for _, field := range fields {
+			assignment, err := d.metadataAssignmentID(ctx, entityType, field)
+			if err != nil {
+				if errors.ErrorCode(err) == errors.CodeNotFound {
+					return errors.Codef(errors.CodeBadRequest, "metadata field %q is not assigned to %s", field, entityType)
+				}
+				return err
+			}
+			assignmentIDs = append(assignmentIDs, assignment.ID)
 		}
-		return err
+		query = query.Where("entity_field_id IN ?", assignmentIDs)
 	}
 
-	result := d.DB.WithContext(ctx).
-		Where("entity_type = ? AND model_id = ? AND application_name = ? AND entity_field_id = ?", entityType, modelID, applicationName, assignment.ID).
-		Delete(&dbmodel.Metadata{})
+	result := query.Delete(&dbmodel.Metadata{})
 	if result.Error != nil {
 		return dbError(result.Error)
 	}
 	if result.RowsAffected == 0 {
-		return errors.Codef(errors.CodeNotFound, "metadata field %q not found", field)
+		if all {
+			return errors.Codef(errors.CodeNotFound, "no metadata found")
+		}
+		return errors.Codef(errors.CodeNotFound, "metadata fields %v not found", fields)
 	}
 	return nil
 }
@@ -287,9 +304,10 @@ type Application struct {
 	Name      string
 }
 
-// QueryModelsByMetadata returns the UUIDs of models whose metadata matches any filter.
-func (d *Database) QueryModelsByMetadata(ctx context.Context, filters []MetadataFilter) ([]string, error) {
-	entities, err := d.queryMetadata(ctx, dbmodel.EntityTypeModel, filters)
+// QueryModelsByMetadata returns the UUIDs of the given models whose metadata
+// matches any filter. An empty modelUUIDs matches nothing.
+func (d *Database) QueryModelsByMetadata(ctx context.Context, modelUUIDs []string, filters []MetadataFilter) ([]string, error) {
+	entities, err := d.queryMetadata(ctx, dbmodel.EntityTypeModel, modelUUIDs, filters)
 	if err != nil {
 		return nil, err
 	}
@@ -300,9 +318,10 @@ func (d *Database) QueryModelsByMetadata(ctx context.Context, filters []Metadata
 	return uuids, nil
 }
 
-// QueryApplicationsByMetadata returns the applications whose metadata matches any filter.
-func (d *Database) QueryApplicationsByMetadata(ctx context.Context, filters []MetadataFilter) ([]Application, error) {
-	entities, err := d.queryMetadata(ctx, dbmodel.EntityTypeApplication, filters)
+// QueryApplicationsByMetadata returns the applications in the given models
+// whose metadata matches any filter. An empty modelUUIDs matches nothing.
+func (d *Database) QueryApplicationsByMetadata(ctx context.Context, modelUUIDs []string, filters []MetadataFilter) ([]Application, error) {
+	entities, err := d.queryMetadata(ctx, dbmodel.EntityTypeApplication, modelUUIDs, filters)
 	if err != nil {
 		return nil, err
 	}
@@ -320,9 +339,10 @@ type entity struct {
 	Application string
 }
 
-// queryMetadata returns the distinct entities of the given type whose metadata
-// matches any filter.
-func (d *Database) queryMetadata(ctx context.Context, entityType dbmodel.EntityType, filters []MetadataFilter) (_ []entity, err error) {
+// queryMetadata returns the distinct entities of the given type in the given
+// models whose metadata matches any filter. With no filters it returns every
+// entity of that type that has metadata; an empty modelUUIDs matches nothing.
+func (d *Database) queryMetadata(ctx context.Context, entityType dbmodel.EntityType, modelUUIDs []string, filters []MetadataFilter) (_ []entity, err error) {
 	const op = "db.queryMetadata"
 	if err := d.ready(); err != nil {
 		return nil, err
@@ -331,10 +351,6 @@ func (d *Database) queryMetadata(ctx context.Context, entityType dbmodel.EntityT
 	durationObserver := servermon.DurationObserver(servermon.DBQueryDurationHistogram, op)
 	defer durationObserver()
 	defer servermon.ErrorCounter(servermon.DBQueryErrorCount, &err, op)
-
-	if len(filters) == 0 {
-		return nil, errors.Codef(errors.CodeBadRequest, "at least one metadata filter is required")
-	}
 
 	var filtersSQL string
 	var args []any
@@ -350,13 +366,15 @@ func (d *Database) queryMetadata(ctx context.Context, entityType dbmodel.EntityT
 		args = append(args, filter.Field, dbmodel.JSON(raw))
 	}
 
-	var rows []dbmodel.Metadata
-	err = d.DB.WithContext(ctx).
+	query := d.DB.WithContext(ctx).
 		Preload("Model").
-		Where("entity_type = ?", entityType).
-		Where("("+filtersSQL+")", args...).
-		Distinct("model_id, application_name").
-		Find(&rows).Error
+		Where("entity_type = ?", entityType)
+	query = query.Where("model_id IN (SELECT id FROM models WHERE uuid IN ?)", modelUUIDs)
+	if len(filters) > 0 {
+		query = query.Where("("+filtersSQL+")", args...)
+	}
+	var rows []dbmodel.Metadata
+	err = query.Distinct("model_id, application_name").Find(&rows).Error
 	if err != nil {
 		return nil, dbError(err)
 	}

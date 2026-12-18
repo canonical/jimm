@@ -30,6 +30,7 @@ type JIMM struct {
 	ControllerProfileManager_ func() jujuapi.ControllerProfileManager
 	UpgradeManager_           func() jujuapi.UpgradeManager
 	JobManager_               func() jujuapi.JobManager
+	MetadataManager_          func() jujuapi.MetadataManager
 }
 
 func (j *JIMM) RoleManager() jujuapi.RoleManager {
@@ -135,4 +136,11 @@ func (j *JIMM) JobManager() jujuapi.JobManager {
 		return nil
 	}
 	return j.JobManager_()
+}
+
+func (j *JIMM) MetadataManager() jujuapi.MetadataManager {
+	if j.MetadataManager_ == nil {
+		return nil
+	}
+	return j.MetadataManager_()
 }

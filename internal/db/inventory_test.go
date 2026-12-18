@@ -89,11 +89,20 @@ func (s *dbSuite) TestMetadataRoundTrip(c *qt.C) {
 	c.Assert(owner, qt.HasLen, 1)
 	c.Check(owner[0].Value, qt.DeepEquals, dbmodel.JSON(`"team@canonical.com"`))
 
-	c.Assert(s.Database.RemoveModelMetadata(ctx, model, "Owner"), qt.IsNil)
+	c.Assert(s.Database.RemoveModelMetadata(ctx, model, []string{"Owner"}, false), qt.IsNil)
 	owner, err = s.Database.ListModelMetadata(ctx, model)
 	c.Assert(err, qt.IsNil)
 	c.Check(owner, qt.HasLen, 0)
-	c.Check(errors.ErrorCode(s.Database.RemoveModelMetadata(ctx, model, "Owner")), qt.Equals, errors.CodeNotFound)
+	c.Check(errors.ErrorCode(s.Database.RemoveModelMetadata(ctx, model, []string{"Owner"}, false)), qt.Equals, errors.CodeNotFound)
+
+	// Remove-all deletes every field in one call.
+	c.Assert(s.Database.SetModelMetadata(ctx, model, "Owner", "team@canonical.com"), qt.IsNil)
+	c.Assert(s.Database.SetModelMetadata(ctx, model, "Environment", []string{"dev"}), qt.IsNil)
+	c.Assert(s.Database.RemoveModelMetadata(ctx, model, nil, true), qt.IsNil)
+	owner, err = s.Database.ListModelMetadata(ctx, model)
+	c.Assert(err, qt.IsNil)
+	c.Check(owner, qt.HasLen, 0)
+	c.Check(errors.ErrorCode(s.Database.RemoveModelMetadata(ctx, model, nil, true)), qt.Equals, errors.CodeNotFound)
 }
 
 func (s *dbSuite) TestMetadataValidation(c *qt.C) {
@@ -151,7 +160,7 @@ func (s *dbSuite) TestMetadataScopeIsolation(c *qt.C) {
 	c.Check(other, qt.HasLen, 1)
 
 	// Removing from one application leaves the other untouched.
-	c.Assert(s.Database.RemoveApplicationMetadata(ctx, app, "SLA"), qt.IsNil)
+	c.Assert(s.Database.RemoveApplicationMetadata(ctx, app, []string{"SLA"}, false), qt.IsNil)
 	sla, err = s.Database.ListApplicationMetadata(ctx, app)
 	c.Assert(err, qt.IsNil)
 	c.Check(sla, qt.HasLen, 0)
@@ -184,25 +193,36 @@ func (s *dbSuite) TestQueryModelsByMetadata(c *qt.C) {
 	c.Assert(s.Database.SetApplicationMetadata(ctx, app, "SLA", 90), qt.IsNil)
 
 	// Only models are returned, as UUIDs.
-	uuids, err := s.Database.QueryModelsByMetadata(ctx, []db.MetadataFilter{
+	uuids, err := s.Database.QueryModelsByMetadata(ctx, []string{model.UUID.String()}, []db.MetadataFilter{
 		{Field: "Owner", Value: "owner@canonical.com"},
 	})
 	c.Assert(err, qt.IsNil)
 	c.Check(uuids, qt.DeepEquals, []string{model.UUID.String()})
 
 	// A value that matches nothing returns no models.
-	uuids, err = s.Database.QueryModelsByMetadata(ctx, []db.MetadataFilter{
+	uuids, err = s.Database.QueryModelsByMetadata(ctx, []string{model.UUID.String()}, []db.MetadataFilter{
 		{Field: "Owner", Value: "nobody@canonical.com"},
 	})
 	c.Assert(err, qt.IsNil)
 	c.Check(uuids, qt.HasLen, 0)
 
-	// An unknown field matches nothing; empty filters are rejected.
-	uuids, err = s.Database.QueryModelsByMetadata(ctx, []db.MetadataFilter{{Field: "Unknown", Value: 1}})
+	// An unknown field matches nothing; no filters lists every model with metadata.
+	uuids, err = s.Database.QueryModelsByMetadata(ctx, []string{model.UUID.String()}, []db.MetadataFilter{{Field: "Unknown", Value: 1}})
 	c.Assert(err, qt.IsNil)
 	c.Check(uuids, qt.HasLen, 0)
-	_, err = s.Database.QueryModelsByMetadata(ctx, nil)
-	c.Check(errors.ErrorCode(err), qt.Equals, errors.CodeBadRequest)
+	uuids, err = s.Database.QueryModelsByMetadata(ctx, []string{model.UUID.String()}, nil)
+	c.Assert(err, qt.IsNil)
+	c.Check(uuids, qt.DeepEquals, []string{model.UUID.String()})
+
+	// An empty model scope matches nothing.
+	uuids, err = s.Database.QueryModelsByMetadata(ctx, nil, nil)
+	c.Assert(err, qt.IsNil)
+	c.Check(uuids, qt.HasLen, 0)
+
+	// Restricting to model UUIDs excludes everything else.
+	uuids, err = s.Database.QueryModelsByMetadata(ctx, []string{"00000000-0000-0000-0000-000000000000"}, nil)
+	c.Assert(err, qt.IsNil)
+	c.Check(uuids, qt.HasLen, 0)
 }
 
 func (s *dbSuite) TestQueryApplicationsByMetadata(c *qt.C) {
@@ -214,7 +234,7 @@ func (s *dbSuite) TestQueryApplicationsByMetadata(c *qt.C) {
 	c.Assert(s.Database.SetApplicationMetadata(ctx, otherApp, "SLA", 80), qt.IsNil)
 
 	// Applications are returned with their parent model and name.
-	applications, err := s.Database.QueryApplicationsByMetadata(ctx, []db.MetadataFilter{
+	applications, err := s.Database.QueryApplicationsByMetadata(ctx, []string{model.UUID.String()}, []db.MetadataFilter{
 		{Field: "SLA", Value: 80},
 	})
 	c.Assert(err, qt.IsNil)
@@ -223,7 +243,7 @@ func (s *dbSuite) TestQueryApplicationsByMetadata(c *qt.C) {
 	})
 
 	// Multiple filters match any of them.
-	applications, err = s.Database.QueryApplicationsByMetadata(ctx, []db.MetadataFilter{
+	applications, err = s.Database.QueryApplicationsByMetadata(ctx, []string{model.UUID.String()}, []db.MetadataFilter{
 		{Field: "SLA", Value: 90},
 		{Field: "SLA", Value: 80},
 	})
@@ -231,7 +251,7 @@ func (s *dbSuite) TestQueryApplicationsByMetadata(c *qt.C) {
 	c.Check(applications, qt.HasLen, 2)
 
 	// A model-only field never matches an application.
-	applications, err = s.Database.QueryApplicationsByMetadata(ctx, []db.MetadataFilter{
+	applications, err = s.Database.QueryApplicationsByMetadata(ctx, []string{model.UUID.String()}, []db.MetadataFilter{
 		{Field: "Owner", Value: "owner@canonical.com"},
 	})
 	c.Assert(err, qt.IsNil)
@@ -255,7 +275,7 @@ func (s *dbSuite) TestQueryApplicationsByMetadata(c *qt.C) {
 		{"SLA", 90, 1},                                 // scalar matches exactly
 		{"SLA", 9, 0},                                  // scalar does not match partially
 	} {
-		applications, err = s.Database.QueryApplicationsByMetadata(ctx, []db.MetadataFilter{
+		applications, err = s.Database.QueryApplicationsByMetadata(ctx, []string{model.UUID.String()}, []db.MetadataFilter{
 			{Field: test.field, Value: test.value},
 		})
 		c.Assert(err, qt.IsNil)

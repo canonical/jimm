@@ -88,3 +88,8 @@ func (j *JIMMAdapter) ResourceTag() names.ControllerTag {
 func (j *JIMMAdapter) PubSubHub() *pubsub.Hub {
 	return j.j.Pubsub
 }
+
+// MetadataManager returns the metadata manager from the underlying JIMM instance.
+func (j *JIMMAdapter) MetadataManager() MetadataManager {
+	return j.j.MetadataManager
+}

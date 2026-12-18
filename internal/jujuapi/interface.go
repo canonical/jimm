@@ -25,6 +25,7 @@ import (
 	"github.com/canonical/jimm/v3/internal/jimm/bootstrap"
 	"github.com/canonical/jimm/v3/internal/jimm/config"
 	"github.com/canonical/jimm/v3/internal/jimm/juju"
+	"github.com/canonical/jimm/v3/internal/jimm/metadata"
 	"github.com/canonical/jimm/v3/internal/jimm/ssh"
 	"github.com/canonical/jimm/v3/internal/jimm/sshkeys"
 	"github.com/canonical/jimm/v3/internal/jujuclient"
@@ -48,6 +49,7 @@ type JIMM interface {
 	ControllerProfileManager() ControllerProfileManager
 	UpgradeManager() UpgradeManager
 	JobManager() JobManager
+	MetadataManager() MetadataManager
 
 	ResourceTag() names.ControllerTag
 	PubSubHub() *pubsub.Hub
@@ -353,4 +355,18 @@ type JobManager interface {
 	GetActiveBootstrapStatusForController(ctx context.Context, controllerName string) (*params.BootstrapJobStatus, error)
 	GetUpgradeToStatusForModel(ctx context.Context, modelUUID string) (*params.UpgradeToJobStatus, error)
 	ListUpgradeToJobsForModels(ctx context.Context, modelUUIDs []string) (map[string]string, error)
+}
+
+// MetadataManager provides a means to manage metadata on models and applications.
+type MetadataManager interface {
+	// GetMetadata returns the metadata of the target.
+	GetMetadata(ctx context.Context, user *openfga.User, target metadata.EntityTarget) (map[string]any, error)
+	// SetMetadata validates and stores the supplied fields on the target, leaving others unchanged.
+	SetMetadata(ctx context.Context, user *openfga.User, target metadata.EntityTarget, values map[string]any) error
+	// RemoveMetadata deletes the given fields from the target, or every field if fields is empty.
+	RemoveMetadata(ctx context.Context, user *openfga.User, target metadata.EntityTarget, fields []string, all bool) error
+	// GetSchema returns the metadata schema for every entity type.
+	GetSchema(ctx context.Context) (params.GetSchemaResponse, error)
+	// QueryMetadata returns the entities matching any filter that the caller can read.
+	QueryMetadata(ctx context.Context, user *openfga.User, filters []params.MetadataFilter) ([]params.MetadataMatch, error)
 }
