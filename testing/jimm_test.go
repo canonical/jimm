@@ -150,6 +150,103 @@ func TestFilterControllers(t *testing.T) {
 	c.Check(err, qt.ErrorMatches, `invalid status "pending".*`)
 }
 
+// TestFilterControllersVersions checks the version filter and the default
+// order against the versions the backing controllers report. The e2e jobs
+// run controllers on the same or on different major versions, so what to
+// expect is worked out from the controllers JIMM has.
+func TestFilterControllersVersions(t *testing.T) {
+	c := qt.New(t)
+	s := jimmtest.SetupJimmWithControllers(c)
+
+	conn := s.Open(c, nil, "alice@canonical.com", nil)
+	defer conn.Close()
+	client := api.NewClient(conn)
+
+	controllers := listControllersForVersion(c, client, "")
+	c.Assert(controllers, qt.HasLen, len(s.GetControllersConfig(c).Controllers))
+
+	// The default order lists the highest major.minor version first. Its
+	// tie-breaks (priority, creation time and name) are tested in
+	// internal/db.
+	for i := 1; i < len(controllers); i++ {
+		previous := majorMinor(parseAgentVersion(c, controllers[i-1]))
+		current := majorMinor(parseAgentVersion(c, controllers[i]))
+		c.Check(current.Compare(previous) <= 0, qt.IsTrue, qt.Commentf("%s (%s) is listed after %s (%s)",
+			controllers[i].Name, controllers[i].AgentVersion,
+			controllers[i-1].Name, controllers[i-1].AgentVersion))
+	}
+
+	// Filtering by a controller's major or major.minor version returns the
+	// controllers with that version, in the same order as the full list.
+	highestMajor := 0
+	for _, controller := range controllers {
+		v := parseAgentVersion(c, controller)
+		highestMajor = max(highestMajor, v.Major)
+
+		var sameMajor, sameMajorMinor []string
+		for _, other := range controllers {
+			otherVersion := parseAgentVersion(c, other)
+			if otherVersion.Major != v.Major {
+				continue
+			}
+			sameMajor = append(sameMajor, other.Name)
+			if otherVersion.Minor == v.Minor {
+				sameMajorMinor = append(sameMajorMinor, other.Name)
+			}
+		}
+
+		major := fmt.Sprintf("%d", v.Major)
+		c.Check(controllerInfoNames(listControllersForVersion(c, client, major)), qt.DeepEquals,
+			sameMajor, qt.Commentf("version %q", major))
+
+		majorMinor := fmt.Sprintf("%d.%d", v.Major, v.Minor)
+		c.Check(controllerInfoNames(listControllersForVersion(c, client, majorMinor)), qt.DeepEquals,
+			sameMajorMinor, qt.Commentf("version %q", majorMinor))
+	}
+
+	// No controller has the next major version.
+	nextMajor := fmt.Sprintf("%d", highestMajor+1)
+	c.Check(listControllersForVersion(c, client, nextMajor), qt.HasLen, 0)
+}
+
+// listControllersForVersion lists the available controllers serving the e2e
+// cloud region that match versionFilter, in the default order. An empty
+// versionFilter matches every version.
+func listControllersForVersion(c *qt.C, client *api.Client, versionFilter string) []apiparams.ControllerInfo {
+	c.Helper()
+	controllers, err := client.FilterControllers(c.Context(), &apiparams.ListControllersRequest{
+		CloudTag:    names.NewCloudTag(jimmtest.TestE2ECloudName).String(),
+		CloudRegion: jimmtest.TestE2ECloudRegionName,
+		Version:     versionFilter,
+		Status:      "available",
+	})
+	c.Assert(err, qt.IsNil, qt.Commentf("version %q", versionFilter))
+	return controllers
+}
+
+// parseAgentVersion returns the agent version of the controller.
+func parseAgentVersion(c *qt.C, controller apiparams.ControllerInfo) version.Number {
+	c.Helper()
+	v, err := version.Parse(controller.AgentVersion)
+	c.Assert(err, qt.IsNil, qt.Commentf("controller %q", controller.Name))
+	return v
+}
+
+// majorMinor returns v without its tag, patch and build, since the default
+// order compares major.minor only.
+func majorMinor(v version.Number) version.Number {
+	return version.Number{Major: v.Major, Minor: v.Minor}
+}
+
+// controllerInfoNames returns the names of the given controllers.
+func controllerInfoNames(controllers []apiparams.ControllerInfo) []string {
+	out := make([]string, len(controllers))
+	for i, controller := range controllers {
+		out[i] = controller.Name
+	}
+	return out
+}
+
 func TestListControllersOrdinaryUser(t *testing.T) {
 	c := qt.New(t)
 	s := jimmtest.SetupJimmWithControllers(c)
