@@ -11,13 +11,14 @@ import (
 	qt "github.com/frankban/quicktest"
 	"go.uber.org/mock/gomock"
 
+	"github.com/canonical/jimm/v3/internal/auth"
 	"github.com/canonical/jimm/v3/internal/dbmodel"
 	"github.com/canonical/jimm/v3/internal/errors"
 	"github.com/canonical/jimm/v3/internal/middleware"
 	"github.com/canonical/jimm/v3/internal/openfga"
 )
 
-func TestAuthenticateStreamBasicAuth(t *testing.T) {
+func TestAuthenticateStream(t *testing.T) {
 	newUser := func(name string, groups []string) *openfga.User {
 		user := openfga.NewUser(&dbmodel.Identity{Name: name}, nil)
 		user.SetIDPGroups(groups)
@@ -26,16 +27,56 @@ func TestAuthenticateStreamBasicAuth(t *testing.T) {
 
 	sessionUser := newUser("user@example.com", []string{"engineering"})
 	serviceAccountUser := newUser("service@serviceaccount", []string{"platform"})
+	browserUser := newUser("browser@example.com", []string{"web"})
 
 	tests := []struct {
 		name          string
 		username      string
 		password      string
 		setBasicAuth  bool
+		setCookie     bool
 		setupMock     func(*MockStreamLoginManager)
 		expectedUser  *openfga.User
 		expectedError string
 	}{
+		{
+			name:      "browser session cookie",
+			setCookie: true,
+			setupMock: func(mockLoginManager *MockStreamLoginManager) {
+				mockLoginManager.EXPECT().AuthenticateBrowserSession(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+					func(ctx context.Context, w http.ResponseWriter, req *http.Request) (context.Context, error) {
+						ctx = auth.ContextWithSessionIdentity(ctx, "browser@example.com")
+						ctx = auth.ContextWithSessionGroups(ctx, []string{"web"})
+						return ctx, nil
+					},
+				)
+				mockLoginManager.EXPECT().LoginWithSessionCookie(gomock.Any(), "browser@example.com").Return(browserUser, nil)
+			},
+			expectedUser: browserUser,
+		},
+		{
+			name:      "browser session cookie authentication fails",
+			setCookie: true,
+			setupMock: func(mockLoginManager *MockStreamLoginManager) {
+				mockLoginManager.EXPECT().AuthenticateBrowserSession(gomock.Any(), gomock.Any(), gomock.Any()).Return(
+					context.Background(), errors.New("expired session"),
+				)
+			},
+			expectedError: "expired session",
+		},
+		{
+			name:      "browser session cookie login fails",
+			setCookie: true,
+			setupMock: func(mockLoginManager *MockStreamLoginManager) {
+				mockLoginManager.EXPECT().AuthenticateBrowserSession(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+					func(ctx context.Context, w http.ResponseWriter, req *http.Request) (context.Context, error) {
+						return auth.ContextWithSessionIdentity(ctx, "browser@example.com"), nil
+					},
+				)
+				mockLoginManager.EXPECT().LoginWithSessionCookie(gomock.Any(), "browser@example.com").Return(nil, errors.New("cookie login failed"))
+			},
+			expectedError: "cookie login failed",
+		},
 		{
 			name:         "session token",
 			password:     "session-token",
@@ -85,11 +126,21 @@ func TestAuthenticateStreamBasicAuth(t *testing.T) {
 				test.setupMock(loginManager)
 			}
 			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			if test.setCookie {
+				req.AddCookie(&http.Cookie{
+					Name:     auth.SessionName,
+					Value:    "session-cookie",
+					Secure:   true,
+					HttpOnly: true,
+					SameSite: http.SameSiteLaxMode,
+				})
+			}
 			if test.setBasicAuth {
 				req.SetBasicAuth(test.username, test.password)
 			}
+			rec := httptest.NewRecorder()
 
-			ctx, err := authenticateStreamBasicAuth(context.Background(), req, loginManager)
+			ctx, err := authenticateStream(context.Background(), rec, req, loginManager)
 			if test.expectedError != "" {
 				c.Assert(err, qt.ErrorMatches, test.expectedError)
 				c.Assert(errors.ErrorCode(err), qt.Equals, errors.CodeUnauthorized)

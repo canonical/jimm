@@ -11,6 +11,7 @@ package jujuapi
 
 import (
 	context "context"
+	http "net/http"
 	reflect "reflect"
 
 	openfga "github.com/canonical/jimm/v3/internal/openfga"
@@ -39,6 +40,45 @@ func NewMockStreamLoginManager(ctrl *gomock.Controller) *MockStreamLoginManager 
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockStreamLoginManager) EXPECT() *MockStreamLoginManagerMockRecorder {
 	return m.recorder
+}
+
+// AuthenticateBrowserSession mocks base method.
+func (m *MockStreamLoginManager) AuthenticateBrowserSession(ctx context.Context, w http.ResponseWriter, req *http.Request) (context.Context, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AuthenticateBrowserSession", ctx, w, req)
+	ret0, _ := ret[0].(context.Context)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// AuthenticateBrowserSession indicates an expected call of AuthenticateBrowserSession.
+func (mr *MockStreamLoginManagerMockRecorder) AuthenticateBrowserSession(ctx, w, req any) *MockStreamLoginManagerAuthenticateBrowserSessionCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AuthenticateBrowserSession", reflect.TypeOf((*MockStreamLoginManager)(nil).AuthenticateBrowserSession), ctx, w, req)
+	return &MockStreamLoginManagerAuthenticateBrowserSessionCall{Call: call}
+}
+
+// MockStreamLoginManagerAuthenticateBrowserSessionCall wrap *gomock.Call
+type MockStreamLoginManagerAuthenticateBrowserSessionCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockStreamLoginManagerAuthenticateBrowserSessionCall) Return(arg0 context.Context, arg1 error) *MockStreamLoginManagerAuthenticateBrowserSessionCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockStreamLoginManagerAuthenticateBrowserSessionCall) Do(f func(context.Context, http.ResponseWriter, *http.Request) (context.Context, error)) *MockStreamLoginManagerAuthenticateBrowserSessionCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockStreamLoginManagerAuthenticateBrowserSessionCall) DoAndReturn(f func(context.Context, http.ResponseWriter, *http.Request) (context.Context, error)) *MockStreamLoginManagerAuthenticateBrowserSessionCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
 }
 
 // LoginClientCredentials mocks base method.
@@ -76,6 +116,45 @@ func (c *MockStreamLoginManagerLoginClientCredentialsCall) Do(f func(context.Con
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
 func (c *MockStreamLoginManagerLoginClientCredentialsCall) DoAndReturn(f func(context.Context, string, string) (*openfga.User, error)) *MockStreamLoginManagerLoginClientCredentialsCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
+// LoginWithSessionCookie mocks base method.
+func (m *MockStreamLoginManager) LoginWithSessionCookie(ctx context.Context, identityID string) (*openfga.User, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LoginWithSessionCookie", ctx, identityID)
+	ret0, _ := ret[0].(*openfga.User)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// LoginWithSessionCookie indicates an expected call of LoginWithSessionCookie.
+func (mr *MockStreamLoginManagerMockRecorder) LoginWithSessionCookie(ctx, identityID any) *MockStreamLoginManagerLoginWithSessionCookieCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LoginWithSessionCookie", reflect.TypeOf((*MockStreamLoginManager)(nil).LoginWithSessionCookie), ctx, identityID)
+	return &MockStreamLoginManagerLoginWithSessionCookieCall{Call: call}
+}
+
+// MockStreamLoginManagerLoginWithSessionCookieCall wrap *gomock.Call
+type MockStreamLoginManagerLoginWithSessionCookieCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockStreamLoginManagerLoginWithSessionCookieCall) Return(arg0 *openfga.User, arg1 error) *MockStreamLoginManagerLoginWithSessionCookieCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockStreamLoginManagerLoginWithSessionCookieCall) Do(f func(context.Context, string) (*openfga.User, error)) *MockStreamLoginManagerLoginWithSessionCookieCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockStreamLoginManagerLoginWithSessionCookieCall) DoAndReturn(f func(context.Context, string) (*openfga.User, error)) *MockStreamLoginManagerLoginWithSessionCookieCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }
