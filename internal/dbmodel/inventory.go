@@ -29,6 +29,7 @@ type InventoryFieldType struct {
 	Format         sql.NullString
 	MinValue       sql.NullFloat64
 	MaxValue       sql.NullFloat64
+	MaxLength      int  `gorm:"default:1000"`
 	AllowedValues  JSON `gorm:"type:jsonb"`
 }
 
@@ -60,6 +61,7 @@ type Metadata struct {
 	ApplicationName string               `gorm:"primarykey"`
 	EntityFieldID   uint                 `gorm:"primarykey"`
 	EntityField     InventoryEntityField `gorm:"foreignkey:EntityFieldID;references:ID"`
+	Model           Model                `gorm:"foreignkey:ModelID;references:ID"`
 	Value           JSON                 `gorm:"type:jsonb"`
 	Field           string               `gorm:"-:migration;<-:false"`
 }

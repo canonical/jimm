@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS inventory_field_types (
     format TEXT,
     min_value DOUBLE PRECISION,
     max_value DOUBLE PRECISION,
+    -- max_length caps string values; the default keeps index entries small.
+    max_length INTEGER NOT NULL DEFAULT 1000 CHECK (max_length > 0),
     allowed_values JSONB CHECK (allowed_values IS NULL OR jsonb_typeof(allowed_values) = 'array')
 );
 
@@ -57,3 +59,8 @@ CREATE TABLE IF NOT EXISTS metadata (
         OR (entity_type = 'application' AND application_name <> '')),
     PRIMARY KEY (entity_type, model_id, application_name, entity_field_id)
 );
+
+-- Metadata searches filter by value without knowing the model, so the primary
+-- key cannot serve them. A GIN index supports containment on jsonb, so array
+-- values can be searched by one element, and has no entry size limit.
+CREATE INDEX IF NOT EXISTS idx_metadata_value ON metadata USING gin (value jsonb_path_ops);

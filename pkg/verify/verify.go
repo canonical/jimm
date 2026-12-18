@@ -37,6 +37,9 @@ func Document(fields []Field) (json.RawMessage, error) {
 		if field.Maximum != nil {
 			value["maximum"] = *field.Maximum
 		}
+		if field.MaxLength > 0 {
+			value["maxLength"] = field.MaxLength
+		}
 		if len(field.AllowedValues) > 0 {
 			value["enum"] = field.AllowedValues
 		}

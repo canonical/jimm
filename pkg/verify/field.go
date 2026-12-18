@@ -22,6 +22,7 @@ type Field struct {
 	Format        string
 	Minimum       *float64
 	Maximum       *float64
+	MaxLength     int
 	AllowedValues json.RawMessage
 	Pattern       string
 }

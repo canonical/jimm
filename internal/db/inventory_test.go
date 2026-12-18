@@ -4,6 +4,7 @@ package db_test
 
 import (
 	"context"
+	"strings"
 
 	qt "github.com/frankban/quicktest"
 	"github.com/google/uuid"
@@ -111,6 +112,9 @@ func (s *dbSuite) TestMetadataValidation(c *qt.C) {
 		{"SLA out of range", func() error { return s.Database.SetApplicationMetadata(ctx, app, "SLA", 100.1) }, false},
 		{"SLA wrong type", func() error { return s.Database.SetApplicationMetadata(ctx, app, "SLA", "99") }, false},
 		{"unassigned field", func() error { return s.Database.SetModelMetadata(ctx, model, "SLA", 99) }, false},
+		{"string too long", func() error {
+			return s.Database.SetModelMetadata(ctx, model, "Owner", strings.Repeat("a", 1001)+"@b.org")
+		}, false},
 		{"field on wrong entity", func() error { return s.Database.SetApplicationMetadata(ctx, app, "Owner", "a@b.org") }, false},
 	} {
 		c.Check(test.set(), qt.Satisfies, func(err error) bool {
@@ -170,4 +174,91 @@ func (s *dbSuite) TestMetadataTargetGuards(c *qt.C) {
 	c.Check(errors.ErrorCode(s.Database.SetModelMetadata(ctx, db.ModelTarget{UUID: uuid.New()}, "Owner", "a@b.org")), qt.Equals, errors.CodeNotFound)
 	// Unmigrated database.
 	c.Check(errors.ErrorCode((&db.Database{DB: s.Database.DB}).SetModelMetadata(ctx, model, "Owner", "a@b.org")), qt.Equals, errors.CodeUpgradeInProgress)
+}
+
+func (s *dbSuite) TestQueryModelsByMetadata(c *qt.C) {
+	ctx := context.Background()
+	model, app := s.initMetadataEnvironment(c)
+
+	c.Assert(s.Database.SetModelMetadata(ctx, model, "Owner", "owner@canonical.com"), qt.IsNil)
+	c.Assert(s.Database.SetApplicationMetadata(ctx, app, "SLA", 90), qt.IsNil)
+
+	// Only models are returned, as UUIDs.
+	uuids, err := s.Database.QueryModelsByMetadata(ctx, []db.MetadataFilter{
+		{Field: "Owner", Value: "owner@canonical.com"},
+	})
+	c.Assert(err, qt.IsNil)
+	c.Check(uuids, qt.DeepEquals, []string{model.UUID.String()})
+
+	// A value that matches nothing returns no models.
+	uuids, err = s.Database.QueryModelsByMetadata(ctx, []db.MetadataFilter{
+		{Field: "Owner", Value: "nobody@canonical.com"},
+	})
+	c.Assert(err, qt.IsNil)
+	c.Check(uuids, qt.HasLen, 0)
+
+	// An unknown field matches nothing; empty filters are rejected.
+	uuids, err = s.Database.QueryModelsByMetadata(ctx, []db.MetadataFilter{{Field: "Unknown", Value: 1}})
+	c.Assert(err, qt.IsNil)
+	c.Check(uuids, qt.HasLen, 0)
+	_, err = s.Database.QueryModelsByMetadata(ctx, nil)
+	c.Check(errors.ErrorCode(err), qt.Equals, errors.CodeBadRequest)
+}
+
+func (s *dbSuite) TestQueryApplicationsByMetadata(c *qt.C) {
+	ctx := context.Background()
+	model, app := s.initMetadataEnvironment(c)
+	otherApp := db.ApplicationTarget{Model: app.Model, Application: names.NewApplicationTag("other-app")}
+
+	c.Assert(s.Database.SetApplicationMetadata(ctx, app, "SLA", 90), qt.IsNil)
+	c.Assert(s.Database.SetApplicationMetadata(ctx, otherApp, "SLA", 80), qt.IsNil)
+
+	// Applications are returned with their parent model and name.
+	applications, err := s.Database.QueryApplicationsByMetadata(ctx, []db.MetadataFilter{
+		{Field: "SLA", Value: 80},
+	})
+	c.Assert(err, qt.IsNil)
+	c.Check(applications, qt.DeepEquals, []db.Application{
+		{ModelUUID: model.UUID.String(), Name: "other-app"},
+	})
+
+	// Multiple filters match any of them.
+	applications, err = s.Database.QueryApplicationsByMetadata(ctx, []db.MetadataFilter{
+		{Field: "SLA", Value: 90},
+		{Field: "SLA", Value: 80},
+	})
+	c.Assert(err, qt.IsNil)
+	c.Check(applications, qt.HasLen, 2)
+
+	// A model-only field never matches an application.
+	applications, err = s.Database.QueryApplicationsByMetadata(ctx, []db.MetadataFilter{
+		{Field: "Owner", Value: "owner@canonical.com"},
+	})
+	c.Assert(err, qt.IsNil)
+	c.Check(applications, qt.HasLen, 0)
+
+	// A multi-value field is searched by containment: one element matches, a
+	// substring does not, and a scalar field still matches only exactly.
+	c.Assert(s.Database.SetApplicationMetadata(ctx, app, "Environment", []string{"dev", "staging"}), qt.IsNil)
+
+	for _, test := range []struct {
+		field string
+		value any
+		want  int
+	}{
+		{"Environment", "dev", 1},                      // one element of the array
+		{"Environment", []string{"dev"}, 1},            // subset of the array
+		{"Environment", []string{"dev", "staging"}, 1}, // whole array
+		{"Environment", "de", 0},                       // substring of an element
+		{"Environment", []string{"dev", "prod"}, 0},    // not a subset
+		{"Environment", "prod", 0},                     // element not present
+		{"SLA", 90, 1},                                 // scalar matches exactly
+		{"SLA", 9, 0},                                  // scalar does not match partially
+	} {
+		applications, err = s.Database.QueryApplicationsByMetadata(ctx, []db.MetadataFilter{
+			{Field: test.field, Value: test.value},
+		})
+		c.Assert(err, qt.IsNil)
+		c.Check(applications, qt.HasLen, test.want, qt.Commentf("%s = %v", test.field, test.value))
+	}
 }

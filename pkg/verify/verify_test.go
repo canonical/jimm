@@ -15,7 +15,7 @@ func TestDocument(t *testing.T) {
 	c := qt.New(t)
 	zero, hundred := 0.0, 100.0
 	document, err := verify.Document([]verify.Field{
-		{Name: "Owner", Type: verify.TypeString, Limit: 1, Format: "email"},
+		{Name: "Owner", Type: verify.TypeString, Limit: 1, Format: "email", MaxLength: 200},
 		{Name: "SLA", Type: verify.TypeNumber, Limit: 1, Minimum: &zero, Maximum: &hundred},
 		{Name: "Codes", Type: verify.TypeString, Description: "Allowed codes", Limit: 2,
 			Pattern: "^([A-Z]{2})$", AllowedValues: json.RawMessage(`["AB","CD"]`)},
@@ -26,7 +26,7 @@ func TestDocument(t *testing.T) {
 		"type":                 "object",
 		"additionalProperties": false,
 		"properties": map[string]any{
-			"Owner": map[string]any{"type": "string", "format": "email"},
+			"Owner": map[string]any{"type": "string", "format": "email", "maxLength": 200},
 			"SLA":   map[string]any{"type": "number", "minimum": 0, "maximum": 100},
 			"Codes": map[string]any{
 				"type": "array", "maxItems": 2,
