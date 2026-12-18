@@ -24,6 +24,7 @@ import (
 	"github.com/canonical/jimm/v3/internal/jimm/juju"
 	"github.com/canonical/jimm/v3/internal/jimm/jujuauth"
 	"github.com/canonical/jimm/v3/internal/jimm/login"
+	"github.com/canonical/jimm/v3/internal/jimm/metadata"
 	"github.com/canonical/jimm/v3/internal/jimm/offer"
 	"github.com/canonical/jimm/v3/internal/jimm/permissions"
 	"github.com/canonical/jimm/v3/internal/jimm/role"
@@ -226,6 +227,8 @@ func New(p Parameters) (*JIMM, error) {
 	}
 	j.SSHKeyManager = sshKeyManager
 
+	j.MetadataManager = metadata.NewManager(j.Database)
+
 	sshParams := ssh.SSHManagerParams{
 		IdentityManager: j.IdentityManager,
 		JujuManager:     j.JujuManager,
@@ -324,6 +327,9 @@ type JIMM struct {
 
 	// SSHKeyManager provides a means to manage SSH keys within JIMM.
 	SSHKeyManager *sshkeys.SSHKeyManager
+
+	// MetadataManager provides a means to manage metadata on models and applications.
+	MetadataManager *metadata.Manager
 
 	// SSHManager provides a means to manage SSH operations withing JIMM.
 	SSHManager *ssh.SSHManager
